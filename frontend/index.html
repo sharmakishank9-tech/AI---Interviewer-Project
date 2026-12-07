@@ -1,0 +1,514 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>AI Interview Analyzer</title>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <!-- Sidebar -->
+    <aside class="sidebar">
+
+        <div class="logo">
+            <div class="logo-icon">AI</div>
+
+            <div>
+                <h2>Interview AI</h2>
+                <small>Local AI Analyzer</small>
+            </div>
+        </div>
+
+        <p class="menu-title">WORKSPACE</p>
+
+        <nav class="navigation">
+
+            <button class="nav-item active"
+                    data-page="dashboard">
+                Dashboard
+            </button>
+
+            <button class="nav-item"
+                    data-page="upload">
+                Upload Video
+            </button>
+
+            <button class="nav-item"
+                    data-page="questions">
+                Interview Questions
+            </button>
+
+            <button class="nav-item"
+                    data-page="transcript">
+                Transcript
+            </button>
+
+            <button class="nav-item"
+                    data-page="feedback">
+                Interview Feedback
+            </button>
+
+            <button class="nav-item"
+                    data-page="history">
+                Interview History
+            </button>
+
+            <button class="nav-item"
+                    data-page="settings">
+                Settings
+            </button>
+
+        </nav>
+
+        <div class="sidebar-footer">
+            <span class="status-dot"></span>
+            Local Workspace
+        </div>
+
+    </aside>
+
+    <!-- Main content -->
+    <main class="main-content">
+
+        <!-- Header -->
+        <header class="header">
+
+            <div>
+                <h1 id="pageTitle">Dashboard</h1>
+                <p>AI-powered interview analysis</p>
+            </div>
+
+            <button id="themeToggle"
+                    class="secondary-btn">
+                Light Mode
+            </button>
+
+        </header>
+
+        <!-- Dashboard -->
+        <section id="dashboard" class="page active">
+
+            <div class="welcome">
+                <h2>Interview Dashboard</h2>
+
+                <p>
+                    Upload interview recordings and
+                    automatically extract questions.
+                </p>
+            </div>
+
+            <div class="stats-grid">
+
+                <div class="stat-card">
+                    <p>Total Interviews</p>
+                    <h2 id="totalInterviews">0</h2>
+                </div>
+
+                <div class="stat-card">
+                    <p>Questions Extracted</p>
+                    <h2 id="totalQuestions">0</h2>
+                </div>
+
+                <div class="stat-card">
+                    <p>Technical Questions</p>
+                    <h2 id="technicalQuestions">0</h2>
+                </div>
+
+                <div class="stat-card">
+                    <p>Behavioral Questions</p>
+                    <h2 id="behavioralQuestions">0</h2>
+                </div>
+
+            </div>
+
+            <div class="panel">
+
+                <h2>Analyze a New Interview</h2>
+
+                <p>
+                    Upload a video or audio recording
+                    to start the analysis.
+                </p>
+
+                <button class="primary-btn"
+                        id="startUpload">
+                    Upload Interview
+                </button>
+
+            </div>
+
+            <div class="panel">
+
+                <h2>Recent Interviews</h2>
+
+                <div id="recentInterviews"
+                     class="empty-state">
+                    No interviews available.
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- Upload page -->
+        <section id="upload" class="page">
+
+            <div class="panel">
+
+                <h2>Upload Interview Recording</h2>
+
+                <div class="form-grid">
+
+                    <div class="form-group">
+                        <label for="candidateName">
+                            Candidate Name
+                        </label>
+
+                        <input type="text"
+                               id="candidateName"
+                               placeholder="Enter candidate name">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="companyName">
+                            Company Name
+                        </label>
+
+                        <input type="text"
+                               id="companyName"
+                               placeholder="Enter company name">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="jobRole">
+                            Job Role
+                        </label>
+
+                        <input type="text"
+                               id="jobRole"
+                               placeholder="Enter job role">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="interviewDate">
+                            Interview Date
+                        </label>
+
+                        <input type="date"
+                               id="interviewDate">
+                    </div>
+
+                </div>
+
+                <!-- Drag and drop area -->
+                <div id="dropZone" class="drop-zone">
+
+                    <div class="upload-icon">
+                        &#8593;
+                    </div>
+
+                    <h3>Drag and drop your recording</h3>
+
+                    <p>
+                        Supported formats:
+                        MP4, MOV, AVI, MKV, WEBM,
+                        MP3, WAV and M4A
+                    </p>
+
+                    <input type="file"
+                           id="videoInput"
+                           accept=".mp4,.mov,.avi,.mkv,.webm,.mp3,.wav,.m4a"
+                           hidden>
+
+                    <button id="chooseFile"
+                            class="primary-btn">
+                        Choose File
+                    </button>
+
+                </div>
+
+                <!-- Selected file information -->
+                <div id="fileDetails"
+                     class="file-details hidden">
+
+                    <p id="fileName"></p>
+                    <small id="fileSize"></small>
+
+                    <button id="removeFile"
+                            class="danger-btn">
+                        Remove
+                    </button>
+
+                </div>
+
+                <!-- Video preview -->
+                <video id="videoPreview"
+                       class="media-preview hidden"
+                       controls>
+                </video>
+
+                <!-- Audio preview -->
+                <audio id="audioPreview"
+                       class="media-preview hidden"
+                       controls>
+                </audio>
+
+                <h3>Analysis Options</h3>
+
+                <div class="options">
+
+                    <label>
+                        <input type="checkbox" checked>
+                        Extract interview questions
+                    </label>
+
+                    <label>
+                        <input type="checkbox" checked>
+                        Generate full transcript
+                    </label>
+
+                    <label>
+                        <input type="checkbox" checked>
+                        Categorize questions
+                    </label>
+
+                    <label>
+                        <input type="checkbox">
+                        Generate suggested answers
+                    </label>
+
+                    <label>
+                        <input type="checkbox">
+                        Generate interview feedback
+                    </label>
+
+                    <label>
+                        <input type="checkbox">
+                        Extract next interview steps
+                    </label>
+
+                </div>
+
+                <button id="analyzeButton"
+                        class="primary-btn full-width"
+                        disabled>
+                    Analyze Interview
+                </button>
+
+                <div id="uploadStatus"
+                     class="status-message"
+                     role="status">
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- Questions page -->
+        <section id="questions" class="page">
+
+            <div class="panel">
+
+                <h2>Extracted Interview Questions</h2>
+
+                <div class="toolbar">
+
+                    <input type="search"
+                           id="questionSearch"
+                           placeholder="Search questions...">
+
+                    <select id="questionFilter">
+
+                        <option value="all">
+                            All Questions
+                        </option>
+
+                        <option value="technical">
+                            Technical
+                        </option>
+
+                        <option value="behavioral">
+                            Behavioral
+                        </option>
+
+                        <option value="coding">
+                            Coding
+                        </option>
+
+                        <option value="hr">
+                            HR
+                        </option>
+
+                    </select>
+
+                    <button id="copyQuestions"
+                            class="secondary-btn">
+                        Copy Questions
+                    </button>
+
+                </div>
+
+                <div id="questionList"
+                     class="empty-state">
+                    No questions extracted yet.
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- Transcript page -->
+        <section id="transcript" class="page">
+
+            <div class="panel">
+
+                <h2>Interview Transcript</h2>
+
+                <textarea id="transcriptText"
+                          rows="20"
+                          placeholder="Your interview transcript will appear here..."
+                          readonly></textarea>
+
+                <button id="copyTranscript"
+                        class="secondary-btn">
+                    Copy Transcript
+                </button>
+
+            </div>
+
+        </section>
+
+        <!-- Feedback page -->
+        <section id="feedback" class="page">
+
+            <div class="panel">
+
+                <h2>Interview Feedback</h2>
+
+                <div class="empty-state">
+                    Analyze an interview to generate feedback.
+                </div>
+
+            </div>
+
+            <div class="panel">
+
+                <h2>Next Interview Steps</h2>
+
+                <div class="empty-state">
+                    No next-step information available.
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- History page -->
+        <section id="history" class="page">
+
+            <div class="panel">
+
+                <h2>Interview History</h2>
+
+                <div class="table-container">
+
+                    <table>
+
+                        <thead>
+                            <tr>
+                                <th>Candidate</th>
+                                <th>Company</th>
+                                <th>Role</th>
+                                <th>Date</th>
+                                <th>Questions</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="historyTable">
+
+                            <tr>
+                                <td colspan="6">
+                                    No interview records available.
+                                </td>
+                            </tr>
+
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- Settings page -->
+        <section id="settings" class="page">
+
+            <div class="panel">
+
+                <h2>AI Model Settings</h2>
+
+                <div class="form-group">
+
+                    <label>Transcription Model</label>
+
+                    <select id="whisperModel">
+                        <option value="tiny">Whisper Tiny</option>
+                        <option value="base">Whisper Base</option>
+                        <option value="small" selected>Whisper Small</option>
+                        <option value="medium">Whisper Medium</option>
+                    </select>
+
+                </div>
+
+                <div class="form-group">
+
+                    <label>Local Language Model</label>
+
+                    <select id="languageModel">
+                        <option value="qwen2.5:1.5b">Qwen 2.5 1.5B</option>
+                        <option value="qwen2.5:3b" selected>Qwen 2.5 3B</option>
+                        <option value="qwen2.5:7b">Qwen 2.5 7B</option>
+                        <option value="llama3.2:3b">Llama 3.2 3B</option>
+                    </select>
+
+                </div>
+
+                <div class="form-group">
+
+                    <label>Backend API URL</label>
+
+                    <input type="text"
+                           id="apiUrl"
+                           value="http://127.0.0.1:8000">
+
+                </div>
+
+                <button id="saveSettings"
+                        class="primary-btn">
+                    Save Settings
+                </button>
+
+                <p id="settingsStatus"
+                   class="status-message">
+                </p>
+
+            </div>
+
+        </section>
+
+    </main>
+
+    <script src="script.js"></script>
+
+</body>
+</html>

@@ -1,0 +1,15 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+
+/audio/
+/uploads/
+/transcripts/
+/reports/
+/database/*.db
+/database/*.sqlite
+/database/*.sqlite3
