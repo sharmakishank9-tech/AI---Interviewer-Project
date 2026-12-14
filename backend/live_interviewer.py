@@ -15,6 +15,7 @@ from backend.document_import import extract_document, MAX_UPLOAD
 from backend.grounding import question_plan, grounded_messages, validate_question
 from backend.voice_runtime import VoiceRuntime, MAX_AUDIO_BYTES
 from backend.reliable_turns import reliable_answer_events, TurnConflict
+from backend.quick_questions import quick_question
 
 ROOT = Path(__file__).resolve().parents[1]
 OLLAMA = "http://127.0.0.1:11434"
@@ -78,7 +79,7 @@ def create_session(data):
     return session
 
 
-def grounded_question(session, answer):
+def grounded_question(session, answer, timeout=180):
     messages, sources, category = grounded_messages(session, answer)
     if category == "hr":
         # Keep HR on job-related motivation/preferences. The small model drifted
@@ -102,11 +103,21 @@ def grounded_question(session, answer):
                "keep_alive": "10m", "options": {"temperature": 0, "num_predict": 220, "num_ctx": 4096}}
     request = urllib.request.Request(OLLAMA + "/api/chat", data=json.dumps(payload).encode(),
                                      headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=180) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         item = json.load(response)
     if item.get("error") or item.get("done_reason") == "length":
         raise RuntimeError("Model could not finish a grounded question; retry your answer")
     return validate_question(item.get("message", {}).get("content", ""), sources, category)
+
+
+def voice_question(session, answer):
+    # Spend at most one model attempt on a live voice turn.
+    if not session.get('_retry_repeated_question'):
+        try:
+            return grounded_question(session, answer, timeout=6)
+        except (OSError, ValueError, RuntimeError):
+            pass
+    return {**quick_question(session, answer), 'generation_method': 'guided_recovery'}
 
 
 def model_messages(session, answer):
@@ -315,6 +326,24 @@ def handler_class(store, voice=None):
                     self.send_header("Cache-Control", "no-store")
                     self.end_headers()
                     self.wfile.write(body)
+                    self.wfile.flush()
+                    if isinstance(voice, VoiceRuntime) and voice.stt is None:
+                        # Load Whisper while the browser plays the first question.
+                        try:
+                            voice.warm_recognition()
+                        except Exception:
+                            self.log_error("Speech warmup failed; transcription will retry")
+                    # Pre-render one likely guided prompt during playback. The
+                    # actual answer still determines the question at submission.
+                    if isinstance(data.get('prepare'), str) and isinstance(voice, VoiceRuntime):
+                        try:
+                            current = store.get(data['prepare'])
+                            if (current.get('question_plan') and current['status'] == 'active'
+                                    and current['messages'][-1]['content'] == data['text']
+                                    and current['question_count'] < current['question_limit']):
+                                voice.speak(quick_question(current, '')['content'])
+                        except Exception:
+                            self.log_error("Skipping optional guided speech preparation")
                     return
                 if self.path == "/api/sessions":
                     if not isinstance(data.get("resume"), str) or not isinstance(data.get("job_description"), str) or not data["resume"].strip() or not data["job_description"].strip():
@@ -331,7 +360,15 @@ def handler_class(store, voice=None):
                     self.json_response(409, {"error": "Another answer is processing. Please retry shortly."})
                     return
                 try:
-                    events = answer_events(store, parts[2], data.get("answer"), request_id=data.get("request_id"), expected_turn=data.get("turn_id"), expected_version=data.get("version"), require_identity=True)
+                    options = {}
+                    mode = data.get('voice_mode')
+                    if mode == 'quick':
+                        options['grounded_provider'] = quick_question
+                    elif mode == 'model':
+                        options['grounded_provider'] = voice_question
+                    if mode in ('quick','model'):
+                        options['voice_mode'] = mode
+                    events = answer_events(store, parts[2], data.get("answer"), request_id=data.get("request_id"), expected_turn=data.get("turn_id"), expected_version=data.get("version"), require_identity=True, **options)
                     # Validate and obtain the first event before committing response headers.
                     first = next(events)
                     self.send_response(200)

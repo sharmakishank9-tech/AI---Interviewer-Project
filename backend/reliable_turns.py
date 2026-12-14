@@ -38,7 +38,7 @@ FALLBACKS = {
 
 
 def reliable_answer_events(store, identifier, answer, generate, provider, grounded_provider,
-                           request_id=None, expected_turn=None, expected_version=None, require_identity=False):
+                           request_id=None, expected_turn=None, expected_version=None, require_identity=False, voice_mode=None):
     if not isinstance(answer, str) or not answer.strip() or len(answer) > 3000:
         raise ValueError('Answer must contain 1–3000 characters')
     answer = answer.strip()
@@ -65,6 +65,7 @@ def reliable_answer_events(store, identifier, answer, generate, provider, ground
         raise TurnConflict('An answer is already saved for this question. Retry that pending turn.')
     claimed = copy.deepcopy(original)
     claimed['pending_turn'] = {'request_id':request_id,'turn_id':original['question_count'],
+        'voice_mode':voice_mode,
         'answer':answer,'status':'generating','attempts':(pending or {}).get('attempts',0)+1,
         'accepted_at':(pending or {}).get('accepted_at',time.time()),'started_at':time.time()}
     commit(store,original,claimed)

@@ -4,6 +4,7 @@ from io import BytesIO
 from pathlib import Path
 import threading
 import time
+from collections import OrderedDict
 
 MODELS = Path(__file__).resolve().parents[1] / "voice/models"
 MAX_AUDIO_BYTES = 20 * 1024 * 1024
@@ -51,7 +52,8 @@ class VoiceRuntime:
         self.lock = threading.Lock()
         self.tts = None
         self.stt = None
-        self.cached_speech = None
+        self.cached_speech = OrderedDict()
+        self.cache_bytes = 0
 
     def status(self):
         missing = [name for name in ("kokoro_onnx", "soundfile", "faster_whisper") if find_spec(name) is None]
@@ -70,8 +72,9 @@ class VoiceRuntime:
             raise ValueError("Speech text must contain 1 to 1,500 characters")
         self.require_ready()
         with self.lock:
-            if self.cached_speech and self.cached_speech[0] == text:
-                return self.cached_speech[1]
+            if text in self.cached_speech:
+                self.cached_speech.move_to_end(text)
+                return self.cached_speech[text]
             import soundfile as sf
             if self.tts is None:
                 from voice.tts_engine import load_engine
@@ -80,8 +83,18 @@ class VoiceRuntime:
             output = BytesIO()
             sf.write(output, samples, rate, format="WAV", subtype="PCM_16")
             result = output.getvalue()
-            self.cached_speech = (text, result)
+            self.cached_speech[text] = result
+            self.cache_bytes += len(result)
+            while self.cache_bytes > 8 * 1024 * 1024:
+                self.cache_bytes -= len(self.cached_speech.popitem(last=False)[1])
             return result
+
+    def warm_recognition(self):
+        with self.lock:
+            if self.stt is None:
+                from faster_whisper import WhisperModel
+                self.stt = WhisperModel(str(MODELS / "whisper-base.en"), device="cpu",
+                                        compute_type="int8", cpu_threads=4, local_files_only=True)
 
     def transcribe(self, data):
         if not data or len(data) > MAX_AUDIO_BYTES:
@@ -95,11 +108,12 @@ class VoiceRuntime:
         duration = len(samples) / 16000
         if duration < 0.25 or duration > MAX_AUDIO_SECONDS + 1:
             raise ValueError("Please record an answer between 0.25 and 120 seconds")
+        # Boost quiet audio without clipping. VAD still rejects silence.
+        peak = float(abs(samples).max())
+        if 0.0001 < peak < 0.1:
+            samples *= min(16, 0.1 / peak)
+        self.warm_recognition()
         with self.lock:
-            if self.stt is None:
-                from faster_whisper import WhisperModel
-                self.stt = WhisperModel(str(MODELS / "whisper-base.en"), device="cpu",
-                                        compute_type="int8", cpu_threads=4, local_files_only=True)
             segments, _ = self.stt.transcribe(samples, language="en", beam_size=3,
                                             vad_filter=True, condition_on_previous_text=False)
             result = transcript_result(segments)

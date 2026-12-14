@@ -5,9 +5,15 @@ class InterviewVoice {
     this.active = false; this.ready = false; this.stage = 'idle'; this.epoch = 0;
     this.audio = new Audio();
     this.ui('voice-start').onclick = () => this.start();
-    this.ui('voice-stop').onclick = () => this.stop('Voice paused. Click Start voice conversation to resume.');
+    this.ui('voice-stop').onclick = () => this.stop('Voice paused. Click Start voice to resume.');
     this.ui('voice-finish').onclick = () => this.finish();
     this.ui('voice-interrupt').onclick = () => this.interrupt();
+    this.ui('voice-again').onclick = () => {
+      if (this.active && this.stage === 'review' && !this.getSession().pending_turn) {
+        this.recognitionRetries = 0;
+        this.listen(this.epoch);
+      }
+    };
     window.addEventListener('pagehide', () => this.stop());
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.active) this.stop('Voice paused because the tab is hidden.');
@@ -19,10 +25,11 @@ class InterviewVoice {
     this.onChange();
   }
   controls(busy) {
+    this.ui('voice-again').hidden = this.stage !== 'review' || !!this.getSession()?.pending_turn;
     this.ui('voice-start').disabled = busy || this.active || !this.ready || this.getSession()?.status !== 'active' || !!this.getSession()?.pending_turn;
     this.ui('voice-stop').disabled = !this.active;
     this.ui('voice-finish').disabled = this.stage !== 'listening';
-    this.ui('voice-interrupt').disabled = this.stage !== 'speaking';
+    this.ui('voice-interrupt').disabled = this.stage !== 'speaking' || this.getSession()?.status !== 'active';
   }
   async check() {
     try {
@@ -30,10 +37,12 @@ class InterviewVoice {
       if (!response.ok) throw Error('Cannot check local voice availability');
       const data = await response.json();
       this.ready = data.ready && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
-      this.update(this.ready ? 'Ready. Start an interview, then enable voice conversation.' : data.ready ? 'This browser does not support microphone recording. Use a current Chrome or Edge browser on localhost.' : data.message);
-    } catch (error) { this.update(error.message); }
+      this.checked = true;
+      if (this.ready) this.ui('voice-status').textContent = '';
+      this.update(this.ready ? '' : data.ready ? 'Microphone recording needs a supported browser on HTTPS or localhost. You can still type answers.' : data.message);
+    } catch (error) { this.checked = true; this.update(error.message); }
   }
-  async start() {
+  async start(savedAnswer) {
     if (this.active || !this.ready || this.getSession()?.status !== 'active') return;
     this.active = true; this.recognitionRetries = 0; const epoch = ++this.epoch;
     this.stage = 'permission'; this.update('Allow microphone access to start.');
@@ -47,7 +56,8 @@ class InterviewVoice {
       this.source = this.context.createMediaStreamSource(stream);
       this.analyser = this.context.createAnalyser(); this.analyser.fftSize = 2048;
       this.source.connect(this.analyser);
-      await this.speak(this.getSession().messages.at(-1).content, epoch);
+      if (savedAnswer) await this.respond(savedAnswer, epoch);
+      else await this.speak(this.getSession().messages.at(-1).content, epoch);
     } catch (error) { if (this.current(epoch)) this.stop(`Could not start voice: ${error.message}`); }
   }
   current(epoch) { return this.active && epoch === this.epoch; }
@@ -57,7 +67,8 @@ class InterviewVoice {
     this.stream.getAudioTracks().forEach(t => t.enabled = false);
     try {
       this.request = new AbortController();
-      const response = await fetch('/api/voice/speak', {method: 'POST', signal: this.request.signal, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text})});
+      const prepare = this.ui('voice-mode').value === 'quick' ? this.getSession().id : undefined;
+      const response = await fetch('/api/voice/speak', {method: 'POST', signal: this.request.signal, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text,prepare})});
       if (!response.ok) throw Error((await response.json()).error || 'Speech generation failed');
       const blob = await response.blob();
       if (!this.current(epoch)) return;
@@ -68,10 +79,26 @@ class InterviewVoice {
         if (this.getSession().status === 'active') this.listen(epoch);
         else this.stop('Interview complete. Your answers are saved for review.');
       };
-      this.audio.onerror = () => { if (this.current(epoch)) this.stop('Could not play speech. Start voice again to replay the question.'); };
+      this.audio.onerror = () => {
+        if (!this.current(epoch)) return;
+        this.releaseAudio();
+        if (this.getSession().status === 'active') this.review('Audio unavailable. Read the question and record or type your answer.');
+        else this.stop('Interview complete. Closing audio unavailable.');
+      };
       this.stage = 'speaking'; this.update('Interviewer speaking...');
       await this.audio.play();
-    } catch (error) { if (this.current(epoch)) this.stop(`Voice paused: ${error.message}. Start voice again to retry.`); }
+      if (this.current(epoch) && this.finishedAt != null) {
+        const elapsed = (performance.now() - this.finishedAt) / 1000;
+        this.ui('voice-timing').textContent = 'Last response started ' + elapsed.toFixed(1) + ' s after submission.';
+        this.finishedAt = null;
+      }
+    } catch (error) {
+      if (this.current(epoch) && this.stage !== 'listening') {
+        this.releaseAudio();
+        if (this.getSession().status === 'active') this.review('Playback failed. Read the question and choose Record again or type your answer.');
+        else this.stop('Interview complete. Closing audio unavailable.');
+      }
+    }
   }
   listen(epoch) {
     if (!this.current(epoch)) return;
@@ -89,7 +116,9 @@ class InterviewVoice {
       recorder.onstop = () => {
         if (this.current(epoch)) this.process(new Blob(this.chunks, {type: recorder.mimeType}), epoch);
       };
-      this.started = performance.now(); this.lastSpeech = this.started; this.speechFrames = 0;
+      this.started = performance.now(); this.lastSpeech = this.started;
+      const levels = [];
+      let talking = false, hits = 0, lastHit = -Infinity;
       this.stage = 'listening'; recorder.start(250);
       this.update('Listening. Speak your answer, then pause or click Finish answer.');
       const samples = new Float32Array(this.analyser.fftSize);
@@ -97,16 +126,31 @@ class InterviewVoice {
         if (!this.current(epoch) || this.stage !== 'listening') return;
         this.analyser.getFloatTimeDomainData(samples);
         const rms = Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length);
-        this.ui('mic-level').value = Math.min(1, rms * 8);
+        this.ui('mic-level').value = Math.min(1, Math.sqrt(rms * 5));
         const now = performance.now(), pause = Number(this.ui('voice-pause').value);
-        if (rms > 0.015) { this.lastSpeech = now; this.speechFrames++; }
-        if (now - this.started >= 119000 || (pause > 0 && this.speechFrames >= 5 && now - this.lastSpeech >= pause)) this.finish();
-        else if (this.speechFrames === 0 && now - this.started > 20000) this.stop('No speech detected. Check your microphone and start voice again.');
+        // Estimate room noise from low-energy frames. Steady hum alone should
+        // not keep resetting the timer. Whisper checks the whole recording.
+        levels.push(rms);
+        if (levels.length > 30) levels.shift();
+        const floor = levels.length < 10 ? 0 : [...levels].sort((a,b)=>a-b)[Math.floor(levels.length*.15)];
+        if (rms > Math.max(.0008, floor * 1.8)) {
+          hits = now - lastHit <= 300 ? hits + 1 : 1;
+          lastHit = now;
+          if (hits >= 2) talking = true;
+          if (talking) this.lastSpeech = now;
+        }
+        const quiet = now - this.lastSpeech;
+        if (!talking && now - this.started >= 20000) this.stop('No sustained speech detected. Check your microphone and start voice again.');
+        else if (now - this.started >= 119000 || (pause > 0 && talking && quiet >= pause)) this.finish();
+        else this.ui('voice-status').textContent = !talking ? 'Listening. Start speaking within ' + Math.ceil((20000-now+this.started)/1000) + ' s.'
+          : pause && quiet >= 500 ? 'Sending in ' + Math.ceil((pause-quiet)/1000) + ' s. Keep speaking to continue.'
+          : 'Listening. ' + Math.ceil((119000-now+this.started)/1000) + ' s remaining. Click Finish answer to send now.';
       }, 100);
     } catch (error) { this.stop(`Recording failed: ${error.message}`); }
   }
   finish() {
     if (!this.active || this.stage !== 'listening') return;
+    this.finishedAt = performance.now();
     clearInterval(this.timer); this.ui('mic-level').value = 0;
     this.stage = 'transcribing'; this.update('Listening finished. Transcribing locally...');
     this.recorder.stop(); this.stream.getAudioTracks().forEach(t => t.enabled = false);
@@ -124,17 +168,34 @@ class InterviewVoice {
           await this.speak(result.message || 'I could not hear that clearly. Please repeat your answer.', epoch);
           return;
         }
-        this.ui('text-fallback').open = true;
-        this.stop(`${result.message} No answer was submitted. Start voice again to repeat, or correct the transcript below.`);
+        this.review('Please correct the transcript below or record your answer again. Voice will continue automatically.');
         return;
       }
       this.recognitionRetries = 0;
-      this.stage = 'thinking'; this.update('Answer heard. The interviewer is preparing the next question...');
-      const success = await this.submitAnswer(result.text);
+      await this.respond(result.text, epoch);
+    } catch (error) {
+      if (this.current(epoch)) this.review('Transcription failed. Record again or enter the answer below.');
+    }
+  }
+  review(message) {
+    this.stage = 'review';
+    this.stream?.getAudioTracks().forEach(t => t.enabled = false);
+    this.ui('text-fallback').open = true;
+    this.update(message);
+  }
+  async respond(answer, epoch) {
+    if (!this.current(epoch)) return;
+    if (this.stage === 'review' || this.stage === 'permission') this.finishedAt = performance.now();
+    this.stage = 'thinking'; this.update('Preparing the next question...');
+    const mode = this.getSession().pending_turn?.voice_mode || this.ui('voice-mode').value;
+    try {
+      const success = await this.submitAnswer(answer, mode);
       if (!this.current(epoch)) return;
-      if (!success) { this.stop('Could not prepare the next question. Your transcript is retained below; retry Send answer or start voice again.'); this.ui('text-fallback').open = true; return; }
+      if (!success) { this.review('Please retry below. Your answer is retained and voice will continue.'); return; }
+      this.recognitionRetries = 0;
+      this.ui('text-fallback').open = false;
       await this.speak(this.getSession().messages.at(-1).content, epoch);
-    } catch (error) { if (this.current(epoch)) this.stop(`Voice paused: ${error.message}. No new answer was submitted.`); }
+    } catch (error) { if (this.current(epoch)) this.review('Unable to continue. Retry your answer below.'); }
   }
   interrupt() {
     if (!this.active || this.stage !== 'speaking') return;
@@ -147,6 +208,7 @@ class InterviewVoice {
     this.audioUrl = null;
   }
   stop(message) {
+    this.finishedAt = null;
     this.active = false; this.epoch++; this.stage = 'idle';
     clearInterval(this.timer); this.request?.abort(); this.releaseAudio();
     if (this.recorder?.state === 'recording') { this.recorder.onstop = null; this.recorder.stop(); }

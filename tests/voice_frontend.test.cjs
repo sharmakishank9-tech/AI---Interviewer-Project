@@ -37,6 +37,167 @@ function harness() {
 }
 const flush = async()=>{for(let n=0;n<15;n++) await Promise.resolve();};
 
+function microphonePreview() {
+  const env = harness();
+  const {context,state} = env;
+  Object.assign(context, {
+    location:{search:''}, URLSearchParams,
+    setTimeout:(fn,ms)=>{state.timeout=fn;state.duration=ms;return 1;},
+    clearTimeout:()=>{state.timeout=null;}
+  });
+  vm.runInContext(fs.readFileSync('frontend/interviewer.js','utf8'),context);
+  return env;
+}
+
+test('mic preview shows the signal, sends no audio and releases the input after eight seconds',async()=>{
+  const {context,element,state,track}=microphonePreview();
+  await flush();
+  let calls=0;
+  context.fetch=()=>{calls++;throw Error('Unexpected upload');};
+  await context.testMicrophone();
+  assert.equal(element('start').disabled,true);
+  assert.equal(state.duration,8000);
+  state.level=.08;
+  for(let i=0;i<5;i++)state.tick();
+  assert.ok(element('mic-level').value>0);
+  assert.match(element('voice-status').textContent,/Sound detected/);
+  state.timeout();
+  assert.equal(calls,0);
+  assert.equal(track.stopped,true);
+  assert.equal(state.tick,null);
+  assert.equal(element('mic-level').value,0);
+  assert.equal(element('start').disabled,false);
+});
+
+test('cancelling a microphone preview releases a late permission grant',async()=>{
+  const {context,element,track}=microphonePreview();
+  await flush();
+  let grant;
+  context.navigator.mediaDevices.getUserMedia=()=>new Promise(resolve=>{grant=resolve;});
+  const pending=context.testMicrophone();
+  context.stopMicTest('Cancelled');
+  grant({getTracks:()=>[track]});
+  await pending;
+  assert.equal(track.stopped,true);
+  assert.equal(element('voice-status').textContent,'Cancelled');
+  assert.equal(element('start').disabled,false);
+});
+
+test('denied microphone preview keeps the setup usable',async()=>{
+  const {context,element}=microphonePreview();
+  await flush();
+  context.navigator.mediaDevices.getUserMedia=async()=>{throw Error('Permission denied');};
+  await context.testMicrophone();
+  assert.match(element('voice-status').textContent,/Microphone unavailable/);
+  assert.equal(element('start').disabled,false);
+});
+
+test('real correction form sends quick mode and resumes playback and listening', async()=>{
+  const {context,element,state}=harness();
+  Object.assign(context,{
+    localStorage:{getItem(){},setItem(){},removeItem(){}},crypto:require('node:crypto').webcrypto,
+    location:{search:'?session=mock'},URLSearchParams,TextDecoder,Option:class{}
+  });
+  const box=()=>({append(){},scrollIntoView(){}});
+  context.document.createElement=box;
+  Object.assign(element('messages'),box(),{replaceChildren(){}});
+  Object.assign(element('history'),{replaceChildren(){},add(){}});
+  element('voice-mode').value='quick';
+  const session={...state.session,id:'mock',question_count:1,question_limit:4};
+  let payload;
+  context.fetch=async (path,options)=>{
+    if(path.endsWith('/answer')){
+      payload=JSON.parse(options.body);
+      const updated={...session,question_count:2,messages:[...session.messages,{role:'user',content:payload.answer},{role:'assistant',content:'Next question?'}]};
+      return new Response(JSON.stringify({type:'done',session:updated})+'\n');
+    }
+    return {ok:true,blob:async()=>new Blob(['wav']),json:async()=>path.endsWith('/status')?{ready:true}:path.endsWith('/sessions')?[]:session};
+  };
+  vm.runInContext(fs.readFileSync('frontend/interviewer.js','utf8'),context);
+  await flush();
+  const live=vm.runInContext('voice',context);
+  await live.start();live.review('Please correct.');
+  assert.equal(element('send').disabled,false);
+  element('answer').value='I used SQL.';
+  await element('reply').onsubmit({preventDefault(){}});
+  assert.equal(payload.voice_mode,'quick');assert.equal(live.stage,'speaking');
+  live.audio.onended();assert.equal(live.stage,'listening');live.stop();
+});
+
+for (const scenario of ['quick','model','retry']) {
+  test('typed submission uses the selected strategy without opening the mic: '+scenario, async()=>{
+    const {context,element,state}=harness();
+    const session={...state.session,id:'demo',question_count:1,question_limit:4};
+    if (scenario==='retry') session.pending_turn={request_id:'saved',answer:'Retained answer',voice_mode:'quick'};
+    Object.assign(context,{
+      localStorage:{getItem(){},setItem(){},removeItem(){}},crypto:require('node:crypto').webcrypto,
+      location:{search:'?session=demo'},URLSearchParams,TextDecoder
+    });
+    context.document.createElement=()=>({append(){}});
+    Object.assign(element('messages'),{append(){},replaceChildren(){}});
+    element('voice-mode').value=scenario==='quick'?'quick':'model';
+    let payload,permissions=0;
+    context.navigator.mediaDevices.getUserMedia=async()=>{permissions++;throw Error('unexpected permission request');};
+    context.fetch=async (path,options)=>{
+      if (path.endsWith('/answer')) {
+        payload=JSON.parse(options.body);
+        const updated={...session,pending_turn:null,question_count:2,messages:[...session.messages,{role:'user',content:payload.answer},{role:'assistant',content:'Next?'}]};
+        return new Response(JSON.stringify({type:'done',session:updated})+'\n');
+      }
+      return {ok:true,json:async()=>path.endsWith('/status')?{ready:true}:session};
+    };
+    vm.runInContext(fs.readFileSync('frontend/interviewer.js','utf8'),context);
+    await flush();
+    if (scenario!=='retry') element('answer').value='Typed answer';
+    await element('reply').onsubmit({preventDefault(){}});
+    assert.equal(permissions,0);
+    assert.equal(payload.voice_mode,scenario==='model'?'model':'quick');
+    assert.equal(payload.answer,scenario==='retry'?'Retained answer':'Typed answer');
+    assert.equal(element('answer').value,'');
+    assert.equal(vm.runInContext('session.question_count',context),2);
+  });
+}
+
+test('soft short replies and steady noise reach the recognizer without a two-minute wait',async()=>{
+  for(const [level,length] of [[.0015,2],[.02,50]]){
+    const {voice,state,element}=harness();element('voice-pause').value='2000';
+    await voice.start();voice.audio.onended();
+    for(let i=0;i<50 && state.tick;i++){state.now+=100;state.level=i<length?level:0;state.tick();}
+    await flush();assert.equal(voice.stage,'speaking');voice.stop();
+  }
+});
+
+test('failed submission and corrected answer keep quick mode and play automatically',async()=>{
+  const {voice,element,track}=harness();element('voice-mode').value='quick';
+  const requests=[];
+  voice.submitAnswer=async (answer,mode)=>{requests.push([answer,mode]);return requests.length===2;};
+  await voice.start();voice.audio.onended();voice.finish();await flush();
+  assert.equal(voice.stage,'review');assert.equal(track.enabled,false);
+  await voice.respond('Corrected answer',voice.epoch);
+  assert.deepEqual(requests,[['I built APIs.','quick'],['Corrected answer','quick']]);
+  assert.equal(voice.stage,'speaking');voice.audio.onended();assert.equal(track.enabled,true);voice.stop();
+});
+
+test('a brief sound reaches recognition instead of hanging or being discarded', async()=>{
+  const {voice,state,context}=harness(); await voice.start(); voice.audio.onended();
+  context.fetch=async path=>({ok:true,blob:async()=>new Blob(['wave']),json:async()=>({text:'',retry:true,message:'Please repeat.'})});
+  state.level=.1; state.now=100;state.tick();state.now=200;state.tick();
+  state.level=0;state.now=5300;state.tick();await flush();
+  assert.equal(voice.stage,'speaking');assert.equal(state.submitted.length,0);voice.stop();
+});
+test('resuming speech resets the countdown and manual mode waits for Finish', async()=>{
+  for(const pause of ['3000','0']){
+    const {voice,state,element}=harness();element('voice-pause').value=pause;
+    await voice.start();voice.audio.onended();state.level=.1;
+    for(let i=0;i<6;i++){state.now+=100;state.tick();}
+    state.level=0;state.now+=2500;state.tick();state.level=.1;state.now+=100;state.tick();
+    state.level=0;state.now+=1000;state.tick();assert.equal(voice.stage,'listening');
+    state.now+=2000;state.tick();
+    if(pause==='0'){assert.equal(voice.stage,'listening');voice.finish();}
+    await flush();assert.equal(state.submitted.length,1);voice.stop();
+  }
+});
+
 test('question plays with microphone disabled, then recording starts', async()=>{
   const {voice,track}=harness(); await voice.start();
   assert.equal(voice.stage,'speaking'); assert.equal(track.enabled,false);
@@ -63,7 +224,11 @@ test('unclear audio asks for a repeat once without submitting it', async()=>{
   const {voice,state,context}=harness(); await voice.start(); voice.audio.onended();
   context.fetch=async path=>({ok:true,blob:async()=>new Blob(['wave']),json:async()=>({text:'',retry:true,message:'Please repeat.'})});
   voice.finish(); await flush(); assert.equal(voice.stage,'speaking'); assert.equal(state.submitted.length,0);
-  voice.audio.onended(); voice.finish(); await flush(); assert.equal(voice.active,false);
+  voice.audio.onended(); voice.finish(); await flush(); assert.equal(voice.stage,'review');
+  assert.equal(voice.active,true);assert.equal(state.submitted.length,0);
+  await voice.respond('Corrected response',voice.epoch);
+  assert.deepEqual(state.submitted,['Corrected response']);assert.equal(voice.stage,'speaking');
+  voice.audio.onended();assert.equal(voice.stage,'listening');voice.stop();
 });
 test('silence timeout releases the microphone; spoken interruption starts listening', async()=>{
   const {voice,state,track}=harness(); await voice.start(); voice.interrupt();

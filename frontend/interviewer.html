@@ -1,30 +1,94 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Company Interviewer</title>
-<link rel="stylesheet" href="/interviewer.css"></head><body>
-<header><h1>Company Interviewer</h1><p>A voice interview tailored to your resume and the job requirements.</p></header>
-<main><aside><h2>Interview setup</h2><form id="setup">
-<label for="role">Job role</label><input id="role" maxlength="120" placeholder="e.g. Python developer or sales manager" required>
-<label for="experience">Experience level</label><input id="experience" maxlength="100" placeholder="e.g. Junior, 2 years">
-<label for="resume-file">Upload candidate resume</label><input id="resume-file" type="file" accept=".pdf,.docx,.txt"><small id="resume-import" role="status">PDF, Word (.docx), or text. Maximum 10 MB.</small>
-<label for="resume">Review resume text</label><textarea id="resume" maxlength="8000" rows="7" required placeholder="Upload your resume above, or paste text here"></textarea>
-<label for="jd-file">Upload job description</label><input id="jd-file" type="file" accept=".pdf,.docx,.txt"><small id="jd-import" role="status">PDF, Word (.docx), or text. Maximum 10 MB.</small>
-<label for="description">Review job description text</label><textarea id="description" maxlength="4000" rows="5" required placeholder="Upload the JD above, or paste text here"></textarea>
-<small>Review extracted text before starting. Scanned PDFs need OCR; older .doc files must be saved as .docx. Files are processed locally and not retained; reviewed text is saved with the interview.</small>
-<label for="limit">Number of questions</label><input id="limit" type="number" min="4" max="20" value="8">
-<label for="model">Local interview model</label><select id="model"><option value="phi3:mini">Phi-3 Mini</option><option value="mistral:latest">Mistral</option></select>
-<button id="start">Start interview</button></form>
-<small>Covers technical, behavioral, scenario and HR questions. Uses your documents and live answers, not live web facts. Source references help review questions but do not guarantee correctness.</small>
-<label for="history">Saved interviews</label><select id="history"><option value="">Choose an interview</option></select><button id="load" class="secondary">Open saved interview</button>
-</aside><section><h2 id="title">Ready when you are</h2><p id="status" role="status">Enter the role and requirements to begin.</p><div id="messages" aria-live="polite"></div>
-<div class="voice-panel">
-<h3>Voice conversation</h3><p id="voice-status" role="status">Checking local speech models...</p>
-<label for="voice-pause">Pause before sending your answer</label><select id="voice-pause"><option value="3000">3 seconds</option><option value="5000" selected>5 seconds</option><option value="8000">8 seconds</option><option value="0">Only when I click Finish answer</option></select>
-<div class="row"><button id="voice-start" type="button" disabled>Start voice conversation</button><button id="voice-stop" type="button" class="secondary" disabled>Pause voice</button></div>
-<div class="row"><button id="voice-finish" type="button" disabled>Finish answer</button><button id="voice-interrupt" type="button" class="secondary" disabled>Skip speech and answer</button></div>
-<label for="mic-level">Microphone level</label><meter id="mic-level" min="0" max="1" value="0"></meter>
-<small>Allow microphone access when prompted. Questions are spoken aloud; answer in English. Audio is processed locally and discarded; transcripts are saved with the interview. Use headphones to reduce echo. Each answer can last up to 2 minutes. Pause discards an unfinished recording.</small>
+﻿<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f5f6fa"><title>Cadence · AI Interviewer</title>
+<link rel="stylesheet" href="/interviewer.css"></head>
+<body>
+<header><nav>
+ <div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#5153ed"/><path d="M7 17v4m5-10v14m6-18v22m6-17v12m5-9v5" stroke="white" stroke-width="3" stroke-linecap="round"/></svg>Cadence</div>
+ <span class="brand-sub">AI Interviewer</span>
+ <div class="nav-actions"><button id="sessions" data-icon="history">History</button><button id="preferences" data-icon="settings">Settings</button><button id="theme" aria-label="Dark theme" title="Dark theme" aria-pressed="false" data-icon="moon"></button><button id="help" aria-label="Help" title="Help" data-icon="help"></button></div>
+</nav></header>
+<main>
+<aside class="panel">
+ <div class="heading"><h2 id="setup-heading" data-icon="sliders">Interview setup</h2><button id="new" class="link" hidden data-icon="plus">New</button></div>
+ <form id="setup">
+  <div class="field"><label for="role">Job role</label><input id="role" maxlength="120" placeholder="e.g. Financial Analyst" required></div>
+  <div class="field"><label for="experience">Experience level <span>Optional</span></label><input id="experience" maxlength="100" placeholder="e.g. Mid-level, 3–5 years"></div>
+  <div class="field"><div class="between"><label for="resume-file">Candidate résumé</label><button class="link" type="button" id="edit-resume">Paste text</button></div>
+   <label class="drop" id="resume-drop"><input id="resume-file" type="file" accept=".pdf,.docx,.txt"><span data-icon="upload"></span><span><b id="resume-name">Upload résumé</b><small>PDF, DOCX or TXT · Up to 10 MB</small></span></label>
+   <small id="resume-import" role="status"></small>
+  </div>
+  <div class="field"><div class="between"><label for="jd-file">Job description</label><button class="link" type="button" id="edit-description">Paste text</button></div>
+   <label class="drop" id="jd-drop"><input id="jd-file" type="file" accept=".pdf,.docx,.txt"><span data-icon="upload"></span><span><b id="description-name">Upload job description</b><small>PDF, DOCX or TXT · Up to 10 MB</small></span></label>
+   <small id="jd-import" role="status"></small>
+  </div>
+  <div class="between field"><label for="limit">Questions</label><div class="stepper"><button id="less" type="button" aria-label="Fewer questions" data-icon="minus"></button><input id="limit" type="number" min="4" max="20" value="8" required><button type="button" id="more" aria-label="More questions" data-icon="plus"></button></div></div>
+  <fieldset><legend>Interview mode</legend><div class="seg"><label><input type="radio" name="mode" id="spoken" checked><span data-icon="mic">Voice</span></label><label><input type="radio" name="mode" id="written"><span data-icon="keyboard">Text</span></label></div></fieldset>
+  <small id="setup-error" role="alert"></small>
+  <button class="primary wide" id="start" data-icon="play">Start interview</button>
+ </form>
+ <section id="overview" hidden>
+  <small>Job role</small><h3 id="title"></h3><p id="seniority"></p>
+  <div class="between"><strong id="progress-label"></strong><span id="category"></span></div><progress id="progress" max="8" value="0"></progress>
+  <h4>Interview documents</h4>
+  <button id="view-resume" class="doc" data-icon="file">Candidate résumé</button><button id="view-description" class="doc" data-icon="file">Job description</button>
+  <h4>Conversation settings</h4><div id="session-settings"></div>
+  <button id="change-settings" class="link" data-icon="sliders">Voice settings</button>
+  <button class="primary wide" id="another" data-icon="plus" hidden>New interview</button>
+ </section>
+</aside>
+<div class="workspace">
+ <section class="stage" id="stage" data-phase="idle">
+  <div class="stage-top">
+   <span id="indicator" role="status">Standby</span><span id="position" hidden></span>
+   <span class="clock" data-icon="clock"><time id="timer">00:00</time></span>
+   <button id="expand" title="Full screen" aria-label="Full screen" data-icon="expand"></button>
+  </div>
+  <div class="scene" aria-hidden="true"><canvas id="waves"></canvas><canvas id="orb" width="800" height="800"></canvas></div>
+  <div class="focus">
+   <h1 id="question">Ready when you are</h1>
+   <p id="intro">Add a role, résumé and job description to begin.</p>
+   <p id="voice-status" role="status" hidden>Checking voice availability…</p>
+   <div id="mic-box" hidden><meter id="mic-level" min="0" max="1" value="0" aria-label="Microphone level"></meter></div>
+   <button id="back-to-setup" data-icon="sliders">Back to setup</button>
+   <div class="actions" id="voice-actions" hidden>
+    <button id="voice-start" data-icon="mic" disabled>Start voice</button>
+    <button id="voice-stop" data-icon="pause" disabled>Pause</button>
+    <button id="voice-again" hidden data-icon="mic">Record again</button>
+    <button id="voice-finish" data-icon="check" disabled>Finish answer</button>
+    <button id="voice-interrupt" data-icon="skip" disabled>Skip to answer</button>
+   </div>
+   <small id="voice-timing"></small>
+  </div>
+  <div class="stage-foot" id="standby-info">
+   <button id="check-mic" data-icon="mic">Test microphone</button>
+   <span data-icon="mic" id="mic-state" hidden>Mic off</span>
+   <button id="audio-config" data-icon="sliders">Voice settings</button>
+  </div>
+ </section>
+ <details class="panel" id="text-fallback" hidden><summary>Type or correct an answer</summary><form id="reply"><textarea aria-label="Your answer" placeholder="Type your answer…" id="answer" maxlength="3000" rows="2" disabled required></textarea><button class="primary" id="send" disabled>Send answer</button></form></details>
+ <section class="panel transcript" id="transcript" hidden>
+  <div class="heading"><h2 data-icon="chat">Transcript</h2><button id="export" data-icon="download" disabled>Export</button></div>
+  <p id="status" role="status"></p>
+  <div id="messages" aria-live="polite"></div>
+ </section>
 </div>
-<details id="text-fallback"><summary>Transcript correction / optional typed answer</summary><form id="reply"><label for="answer">Your answer</label><textarea id="answer" maxlength="3000" rows="4" disabled></textarea><button id="send" disabled>Send answer</button></form></details>
-<button id="export" type="button" class="secondary" disabled>Download review record</button><small>The review record contains your responses, not an automated hiring decision.</small>
-</section></main>
+</main>
+<footer><span data-icon="shield">Audio is processed on the host and discarded. Interview text is saved for review.</span><span id="availability" role="status">Checking voice…</span></footer>
+<dialog id="editor" aria-labelledby="editor-title"><div class="heading"><h2 id="editor-title"></h2><button data-close aria-label="Close" data-icon="close"></button></div>
+ <div class="content"><p id="review-note">Check the extracted text before continuing. Scanned PDFs need OCR.</p>
+ <textarea id="resume" aria-label="Résumé text" rows="12" placeholder="Paste résumé text here"></textarea><textarea id="description" aria-label="Job description text" rows="12" placeholder="Paste job description here"></textarea>
+ <div class="between"><small id="count"></small><button id="save-doc" class="primary">Save text</button></div></div></dialog>
+<dialog id="settings" aria-labelledby="settings-title"><div class="heading"><h2 id="settings-title" data-icon="settings">Settings</h2><button data-close aria-label="Close" data-icon="close"></button></div>
+ <div class="content"><label for="voice-mode">Questions for voice and text</label><select id="voice-mode"><option value="quick">Quick guided questions</option><option value="model">Generate with interview model</option></select>
+ <p>Quick mode selects prepared prompts using your documents and answers. Model mode can take longer and falls back to a guided question if generation stalls.</p>
+ <label for="voice-pause">Pause before sending</label><select id="voice-pause"><option value="1500">1.5 seconds</option><option value="2000" selected>2 seconds</option><option value="3000">3 seconds</option><option value="5000">5 seconds</option><option value="8000">8 seconds</option><option value="0">Only when I click Finish answer</option></select>
+ <p>Choose a longer pause if you need more time to think.</p>
+ <label for="model">Interview model</label><select id="model"><option value="phi3:mini">Phi-3 Mini</option><option value="mistral:latest">Mistral</option></select>
+ <p>Choose a model before starting an interview. Only model mode uses this setting.</p><button data-close class="primary wide">Done</button></div></dialog>
+<dialog id="saved" aria-labelledby="saved-title"><div class="heading"><h2 id="saved-title" data-icon="history">Interview history</h2><button data-close aria-label="Close" data-icon="close"></button></div>
+ <div class="content"><label for="history">Recent interviews</label><select id="history"></select><small id="history-status"></small><button class="primary wide" id="load">Open interview</button></div></dialog>
+<dialog id="guide" aria-labelledby="guide-title"><div class="heading"><h2 id="guide-title">Using Cadence</h2><button data-close aria-label="Close" data-icon="close"></button></div>
+ <div class="content"><h3>Prepare the interview</h3><p>Enter a role and add both documents. Review the text for missing lines or unusual characters. Convert older .doc files to .docx first.</p><h3>Speak or type</h3><p>Allow microphone access for voice. Speak in English after the question finishes. You have 20 seconds to begin and up to two minutes to answer. Pause or switching tabs discards an unfinished recording. Headphones help prevent echo.</p><h3>Review and resume</h3><p>Open History to continue a saved interview. Expand source excerpts to check the questions. Export downloads a JSON review record. Generated questions can contain mistakes and require human review.</p><button data-close class="primary wide">Got it</button></div></dialog>
 <script src="/voice.js"></script><script src="/interviewer.js"></script></body></html>
