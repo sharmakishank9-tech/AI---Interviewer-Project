@@ -5,8 +5,8 @@
 <link rel="stylesheet" href="/interviewer.css"></head>
 <body>
 <header><nav>
- <div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#5153ed"/><path d="M7 17v4m5-10v14m6-18v22m6-17v12m5-9v5" stroke="white" stroke-width="3" stroke-linecap="round"/></svg>Cadence</div>
- <span class="brand-sub">AI Interviewer</span>
+ <div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#5153ed"/><path d="M7 17v4m5-10v14m6-18v22m6-17v12m5-9v5" stroke="white" stroke-width="3" stroke-linecap="round"/></svg><span>Cadence <span class="brand-ai">AI</span></span></div>
+ <span class="brand-sub">The rhythm of intelligent conversations.</span>
  <div class="nav-actions"><button id="sessions" data-icon="history">History</button><button id="preferences" data-icon="settings">Settings</button><button id="theme" aria-label="Dark theme" title="Dark theme" aria-pressed="false" data-icon="moon"></button><button id="help" aria-label="Help" title="Help" data-icon="help"></button></div>
 </nav></header>
 <main>
@@ -35,6 +35,7 @@
   <button id="view-resume" class="doc" data-icon="file">Candidate résumé</button><button id="view-description" class="doc" data-icon="file">Job description</button>
   <h4>Conversation settings</h4><div id="session-settings"></div>
   <button id="change-settings" class="link" data-icon="sliders">Voice settings</button>
+  <button class="primary wide" id="review-interview" data-icon="chat" hidden>Interview review</button>
   <button class="primary wide" id="another" data-icon="plus" hidden>New interview</button>
  </section>
 </aside>
@@ -71,6 +72,7 @@
  <section class="panel transcript" id="transcript" hidden>
   <div class="heading"><h2 data-icon="chat">Transcript</h2><button id="export" data-icon="download" disabled>Export</button></div>
   <p id="status" role="status"></p>
+  <details id="conflict" hidden><summary>Unsent draft from an earlier question</summary><p id="draft"></p></details>
   <div id="messages" aria-live="polite"></div>
  </section>
 </div>
@@ -85,10 +87,27 @@
  <p>Quick mode selects prepared prompts using your documents and answers. Model mode can take longer and falls back to a guided question if generation stalls.</p>
  <label for="voice-pause">Pause before sending</label><select id="voice-pause"><option value="1500">1.5 seconds</option><option value="2000" selected>2 seconds</option><option value="3000">3 seconds</option><option value="5000">5 seconds</option><option value="8000">8 seconds</option><option value="0">Only when I click Finish answer</option></select>
  <p>Choose a longer pause if you need more time to think.</p>
+ <label class="review-option"><input id="review-speech" type="checkbox">Review each transcript before sending</label>
+ <p>Check names, numbers and technical terms before continuing. Say “Please repeat the question” to hear it again without submitting an answer.</p>
  <label for="model">Interview model</label><select id="model"><option value="phi3:mini">Phi-3 Mini</option><option value="mistral:latest">Mistral</option></select>
  <p>Choose a model before starting an interview. Only model mode uses this setting.</p><button data-close class="primary wide">Done</button></div></dialog>
+<dialog id="debrief" aria-labelledby="debrief-title">
+ <div class="heading"><h2 id="debrief-title" data-icon="chat">Interview review</h2><button data-close aria-label="Close" data-icon="close"></button></div>
+ <div class="content" id="review-body" role="status"></div>
+</dialog>
 <dialog id="saved" aria-labelledby="saved-title"><div class="heading"><h2 id="saved-title" data-icon="history">Interview history</h2><button data-close aria-label="Close" data-icon="close"></button></div>
  <div class="content"><label for="history">Recent interviews</label><select id="history"></select><small id="history-status"></small><button class="primary wide" id="load">Open interview</button></div></dialog>
-<dialog id="guide" aria-labelledby="guide-title"><div class="heading"><h2 id="guide-title">Using Cadence</h2><button data-close aria-label="Close" data-icon="close"></button></div>
- <div class="content"><h3>Prepare the interview</h3><p>Enter a role and add both documents. Review the text for missing lines or unusual characters. Convert older .doc files to .docx first.</p><h3>Speak or type</h3><p>Allow microphone access for voice. Speak in English after the question finishes. You have 20 seconds to begin and up to two minutes to answer. Pause or switching tabs discards an unfinished recording. Headphones help prevent echo.</p><h3>Review and resume</h3><p>Open History to continue a saved interview. Expand source excerpts to check the questions. Export downloads a JSON review record. Generated questions can contain mistakes and require human review.</p><button data-close class="primary wide">Got it</button></div></dialog>
+<dialog id="guide" aria-labelledby="guide-title"><div class="heading"><h2 id="guide-title">Using Cadence AI</h2><button data-close aria-label="Close" data-icon="close"></button></div>
+ <div class="content">
+  <section class="brand-story">
+   <h3>The rhythm of intelligent conversations.</h3>
+   <p>Cadence (pronounced <em>KAY-dens</em>) is the natural rhythm of speech. In an interview, it’s knowing when to listen, when to leave room for thought, and when to ask a follow-up or move on.</p>
+  </section>
+  <h3>Prepare the interview</h3><p>Enter a role and add both documents. Review the text for missing lines or unusual characters. Convert older .doc files to .docx first.</p>
+  <h3>Speak or type</h3><p>Allow microphone access for voice. Speak in English after the question finishes. You have 20 seconds to begin and up to two minutes to answer. Pausing or switching tabs discards an unfinished recording. Headphones help prevent echo.</p>
+  <h3>Repeat or correct</h3><p>Say “Please repeat the question” to hear the current question again. In Settings, turn on transcript review to check each spoken answer before sending.</p>
+  <h3>Review and resume</h3><p>Open History to continue a saved interview. Expand source excerpts to check the questions. Export downloads a JSON review record. Generated questions can contain mistakes and require human review.</p>
+  <button data-close class="primary wide">Got it</button>
+ </div>
+</dialog>
 <script src="/voice.js"></script><script src="/interviewer.js"></script></body></html>

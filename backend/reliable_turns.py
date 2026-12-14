@@ -51,7 +51,8 @@ def reliable_answer_events(store, identifier, answer, generate, provider, ground
         receipt = receipts[request_id]
         if receipt['answer'] != answer or receipt['turn_id'] != expected_turn:
             raise TurnConflict('A request ID cannot be reused for a different answer or turn')
-        yield {'type':'done', 'session':receipt['result']}
+        # A delayed retry must not roll the browser back to an earlier question.
+        yield {'type':'done', 'session':original}
         return
     pending = original.get('pending_turn')
     request_id = request_id or (pending['request_id'] if pending else str(uuid4()))
@@ -63,7 +64,12 @@ def reliable_answer_events(store, identifier, answer, generate, provider, ground
         raise TurnConflict('This interview changed. Reload before retrying.')
     if pending and (pending['request_id'] != request_id or pending['answer'] != answer):
         raise TurnConflict('An answer is already saved for this question. Retry that pending turn.')
+    if pending and pending.get('voice_mode') and pending['voice_mode'] != voice_mode:
+        raise TurnConflict('Retry the saved answer with its original question mode.')
     claimed = copy.deepcopy(original)
+    # Compact legacy receipts when the next turn is saved.
+    for receipt in claimed.get('turn_receipts', {}).values():
+        receipt.pop('result', None)
     claimed['pending_turn'] = {'request_id':request_id,'turn_id':original['question_count'],
         'voice_mode':voice_mode,
         'answer':answer,'status':'generating','attempts':(pending or {}).get('attempts',0)+1,
@@ -103,8 +109,7 @@ def reliable_answer_events(store, identifier, answer, generate, provider, ground
                                    'duplicate_rejections':duplicate_rejections,'status':'completed'}
         result.setdefault('turn_events',[]).append(copy.deepcopy(result['last_turn_event']))
         result['version']=claimed['version']+1
-        snapshot=copy.deepcopy(result); snapshot.pop('turn_receipts',None)
-        result.setdefault('turn_receipts',{})[request_id]={'answer':answer,'turn_id':claimed['question_count'],'result':snapshot}
+        result.setdefault('turn_receipts',{})[request_id]={'answer':answer,'turn_id':claimed['question_count']}
         commit(store,claimed,result)
     except Exception as error:
         failed=copy.deepcopy(claimed)

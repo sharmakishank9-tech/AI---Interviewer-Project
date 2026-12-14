@@ -37,7 +37,9 @@ function render() {
     const content = bubble(m.role, m.content);
     if (m.category) {
       const note = document.createElement('small');
-      note.textContent = m.category.toUpperCase() + ' · ' + (m.kind === 'hypothetical' ? 'Hypothetical scenario' : 'Based on supplied evidence');
+      const method = m.probe ? 'Follow-up · ' + m.probe : m.kind === 'hypothetical' ? 'Hypothetical scenario' :
+        m.generation_method === 'guided_recovery' ? 'Guided fallback' : m.sources?.length ? 'Source excerpts available' : 'Standard question';
+      note.textContent = m.category.toUpperCase() + ' · ' + method;
       content.parentElement.append(note);
     }
     if (m.sources?.length) {
@@ -74,6 +76,8 @@ async function api(url, options) {
 function openSession(data, typed) {
   session = data;
   openedAt = Date.now();
+  el('conflict').hidden = true;
+  el('draft').textContent = '';
   el('answer').value = '';
   el('text-fallback').open = typed;
   el('voice-timing').textContent = '';
@@ -220,8 +224,62 @@ el('setup').onsubmit = async event => {
   if (session && spoken && voice.ready) await voice.start();
 };
 
+async function showReview() {
+  const body = el('review-body'), id = session.id;
+  body.textContent = 'Preparing review…';
+  el('debrief').showModal();
+  const add = (tag, text, parent = body) => {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    parent.append(node);
+    return node;
+  };
+  try {
+    const report = await api('/api/sessions/' + id + '/report');
+    if (session?.id !== id || !el('debrief').open) return;
+    const review = report.review;
+    body.replaceChildren();
+    add('h3', report.role + ' · ' + report.answered_questions + ' answers');
+    add('p', report.review_note);
+    if (review) {
+      add('h3', 'Conversation highlights');
+      add('p', 'First answer excerpt in each section. Guided follow-ups ' + (review.follow_ups.map(n => 'Q' + n).join(', ') || '0') + '.');
+      for (const item of review.sections) {
+        const name = item.category === 'hr' ? 'HR' : item.category.charAt(0).toUpperCase() + item.category.slice(1);
+        add('strong', name + ' · ' + item.count + (item.count === 1 ? ' answer' : ' answers') + ' · Q' + item.question_number);
+        add('blockquote', item.quote);
+      }
+      if (review.topics.length) {
+        add('h3', 'Job description topics');
+        add('p', 'Question numbers show where each term appeared. A mention alone does not demonstrate proficiency.');
+        const table = add('table', '');
+        const heading = add('tr', '', table);
+        for (const title of ['Topic', 'In questions', 'In answers']) add('th', title, heading);
+        for (const item of review.topics) {
+          const row = add('tr', '', table);
+          add('th', item.term, row);
+          for (const list of [item.asked, item.mentioned]) add('td', list.map(n => 'Q'+n).join(', ') || '—', row);
+        }
+      }
+      if (review.practice) {
+        add('h3', 'Practice prompt for Q' + review.practice.question_number);
+        add('p', review.practice.prompt);
+      }
+    }
+    add('h3', 'Full answers');
+    report.evidence.forEach((row,i) => {
+      const details = add('details', '');
+      add('summary', 'Q' + (i+1) + ' · ' + row.question, details);
+      add('blockquote', row.answer, details);
+    });
+  } catch (error) {
+    body.textContent = 'Could not load this review. ' + error.message;
+  }
+}
+
 async function submitAnswer(answer,voiceMode){
  answer=answer.trim();if(!answer||busy)return false;
+ if(answer.length>3000){el('status').textContent='Please shorten your answer to 3,000 characters.';return false;}
  const previousMessageCount=session.messages.length;
  const key=`turnRequest:${session.id}:${session.question_count}`;
  const requestId=session.pending_turn?.request_id||localStorage.getItem(key)||crypto.randomUUID();
@@ -241,8 +299,20 @@ async function submitAnswer(answer,voiceMode){
  }catch(error){
   try{
    session=await api(`/api/sessions/${session.id}`);render();
-   if(session.messages.length===previousMessageCount+2&&session.messages[previousMessageCount]?.role==='user'&&session.messages[previousMessageCount]?.content===answer){
-    localStorage.removeItem(key);el('answer').value='';return true;
+   const advanced = session.messages.length > previousMessageCount;
+   const otherPending = session.pending_turn && session.pending_turn.answer !== answer;
+   if(advanced || otherPending){
+    localStorage.removeItem(key);
+    if(!session.pending_turn) el('answer').value='';
+    if(advanced && session.messages[previousMessageCount]?.role==='user' && session.messages[previousMessageCount]?.content===answer) {
+      if(session.pending_turn && voice.active) voice.stop('Voice paused. Another answer is already saved.');
+      return true;
+    }
+    el('draft').textContent=answer;
+    el('conflict').hidden=false;
+    if(voice.active) voice.stop('Voice paused. Another tab updated this interview.');
+    el('status').textContent='Another tab answered that question. Your unsent draft is kept separately below.';
+    return false;
    }
   }catch{}
   el('status').textContent=`${error.message} Your answer transcript is retained.`;return false;
@@ -280,6 +350,8 @@ function syncStudio() {
   el('overview').hidden = !session;
   el('new').hidden = !session;
   el('another').hidden = !done;
+  el('review-interview').hidden = !done;
+  el('review-interview').disabled = busy || voice.active;
   el('transcript').hidden = !session;
   el('position').hidden = !session;
   el('check-mic').hidden = !!session;
@@ -333,6 +405,9 @@ function resetStudio() {
     updateDocument(id);
   }
   el('messages').replaceChildren();
+  el('review-body').replaceChildren();
+  el('draft').textContent = '';
+  el('conflict').hidden = true;
   for (const id of ['status','voice-timing','setup-error']) el(id).textContent = '';
   if (voice.ready) el('voice-status').textContent = '';
   el('answer').value = '';
@@ -359,6 +434,7 @@ function initStudio() {
   el('more').onclick = () => el('limit').stepUp();
   el('new').onclick = el('another').onclick = resetStudio;
   el('sessions').onclick = showHistory;
+  el('review-interview').onclick = showReview;
   el('load').onclick = () => loadSession(el('history').value);
   for (const [id, doc] of Object.entries(docs)) {
     const file = el(doc.prefix + '-file'), tile = el(doc.prefix + '-drop');

@@ -12,10 +12,11 @@ from pathlib import Path
 from uuid import uuid4
 from urllib.parse import urlsplit, parse_qs
 from backend.document_import import extract_document, MAX_UPLOAD
-from backend.grounding import question_plan, grounded_messages, validate_question
+from backend.grounding import question_plan, grounded_messages, validate_question, topics, topic_sources
 from backend.voice_runtime import VoiceRuntime, MAX_AUDIO_BYTES
 from backend.reliable_turns import reliable_answer_events, TurnConflict
 from backend.quick_questions import quick_question
+from backend.interview_review import planned_probe, review
 
 ROOT = Path(__file__).resolve().parents[1]
 OLLAMA = "http://127.0.0.1:11434"
@@ -76,6 +77,12 @@ def create_session(data):
             "content": "Which experience from your resume best demonstrates your skills for these job requirements?",
             "sources": [{"id": "JD-1", "text": config["job_description"][:450]},
                         {"id": "RESUME-1", "text": config["resume"][:450]}]})
+        requirements = topics(config['job_description'])
+        if requirements:
+            topic = requirements[0]
+            opening = session['messages'][0]
+            opening['content'] = f'Which experience best prepares you to work on {topic} in this role?'
+            opening['sources'] = topic_sources(config['job_description'], topic)
     return session
 
 
@@ -105,13 +112,15 @@ def grounded_question(session, answer, timeout=180):
                                      headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         item = json.load(response)
-    if item.get("error") or item.get("done_reason") == "length":
+    if not isinstance(item, dict) or not isinstance(item.get("message"), dict) or item.get("error") or item.get("done_reason") == "length":
         raise RuntimeError("Model could not finish a grounded question; retry your answer")
     return validate_question(item.get("message", {}).get("content", ""), sources, category)
 
 
 def voice_question(session, answer):
     # Spend at most one model attempt on a live voice turn.
+    if planned_probe(session, answer) or session['messages'][-1].get('probe'):
+        return quick_question(session, answer)
     if not session.get('_retry_repeated_question'):
         try:
             return grounded_question(session, answer, timeout=6)
@@ -243,14 +252,16 @@ def report(session):
             question = session["messages"][index - 1]
             evidence.append({"question": question["content"], "answer": message["content"],
                              "category": question.get("category"), "kind": question.get("kind"),
+                             "probe": question.get("probe"), "method": question.get("generation_method"),
                              "sources": question.get("sources", [])})
     return {"session_id": session["id"], "role": session["role"], "status": session["status"],
-            "answered_questions": len(evidence), "evidence": evidence,
+            "answered_questions": len(evidence), "evidence": evidence, "review": review(session, evidence),
             "review_note": "Recorded answers for human review. No automated competency score or hiring recommendation.",
             "model": session["model"]}
 
 
 def handler_class(store, voice=None):
+    active_sessions = set()
     generation_lock = threading.Lock()
     voice = voice or VoiceRuntime()
 
@@ -259,6 +270,7 @@ def handler_class(store, voice=None):
             body = json.dumps(value).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -356,8 +368,12 @@ def handler_class(store, voice=None):
                 if len(parts) != 4 or parts[:2] != ["api", "sessions"] or parts[3] != "answer":
                     self.json_response(404, {"error": "Not found"})
                     return
-                if not generation_lock.acquire(blocking=False):
-                    self.json_response(409, {"error": "Another answer is processing. Please retry shortly."})
+                with generation_lock:
+                    processing = parts[2] in active_sessions
+                    if not processing:
+                        active_sessions.add(parts[2])
+                if processing:
+                    self.json_response(409, {"error": "This interview is processing an answer. Retry shortly."})
                     return
                 try:
                     options = {}
@@ -386,7 +402,8 @@ def handler_class(store, voice=None):
                     except Exception as error:
                         self.wfile.write((json.dumps({"type": "error", "error": str(error)}) + "\n").encode())
                 finally:
-                    generation_lock.release()
+                    with generation_lock:
+                        active_sessions.discard(parts[2])
             except TurnConflict as error:
                 self.json_response(409, {"error": str(error)})
             except KeyError:

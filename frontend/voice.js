@@ -11,6 +11,7 @@ class InterviewVoice {
     this.ui('voice-again').onclick = () => {
       if (this.active && this.stage === 'review' && !this.getSession().pending_turn) {
         this.recognitionRetries = 0;
+        this.onTranscript('');
         this.listen(this.epoch);
       }
     };
@@ -44,7 +45,7 @@ class InterviewVoice {
   }
   async start(savedAnswer) {
     if (this.active || !this.ready || this.getSession()?.status !== 'active') return;
-    this.active = true; this.recognitionRetries = 0; const epoch = ++this.epoch;
+    this.active = true; this.recognitionRetries = 0; this.replays = 0; const epoch = ++this.epoch;
     this.stage = 'permission'; this.update('Allow microphone access to start.');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
@@ -112,7 +113,10 @@ class InterviewVoice {
         this.chunks.push(e.data); this.bytes += e.data.size;
         if (this.bytes > 20 * 1024 * 1024) this.stop('Recording exceeded 20 MB. Please try a shorter answer.');
       };
-      recorder.onerror = () => this.stop('Microphone recording failed. Start voice again to retry.');
+      recorder.onerror = () => {
+        if (this.current(epoch) && this.recorder === recorder)
+          this.stop('Microphone recording failed. Start voice again to retry.');
+      };
       recorder.onstop = () => {
         if (this.current(epoch)) this.process(new Blob(this.chunks, {type: recorder.mimeType}), epoch);
       };
@@ -162,7 +166,25 @@ class InterviewVoice {
       if (!response.ok) throw Error((await response.json()).error || 'Transcription failed');
       const result = await response.json();
       if (!this.current(epoch)) return;
+      // Treat only a standalone request as a command, never a phrase in an answer.
+      const command = result.text.trim().replace(/[.,!?]/g,'').replace(/\s+/g,' ');
+      if (!result.retry && /^(?:please )?(?:(?:can|could|would) you )?(?:please )?(?:repeat|replay|say) (?:the question|your question|that|it)(?: again)?(?: please)?$/i.test(command)) {
+        this.finishedAt = null;
+        this.recognitionRetries = 0;
+        if (++this.replays > 2) {
+          this.review('The question is shown above. Choose Record again or type your answer.');
+          return;
+        }
+        await this.speak(this.getSession().messages.at(-1).content, epoch);
+        return;
+      }
       this.onTranscript(result.text);
+      if (result.text && (this.ui('review-speech')?.checked || result.text.length > 3000)) {
+        this.review(result.text.length > 3000
+          ? 'Shorten your answer to 3,000 characters or record again.'
+          : 'Check names and numbers below. Send your answer when ready, or record again.');
+        return;
+      }
       if (result.retry) {
         if (++this.recognitionRetries <= 1) {
           await this.speak(result.message || 'I could not hear that clearly. Please repeat your answer.', epoch);
@@ -193,12 +215,13 @@ class InterviewVoice {
       if (!this.current(epoch)) return;
       if (!success) { this.review('Please retry below. Your answer is retained and voice will continue.'); return; }
       this.recognitionRetries = 0;
+      this.replays = 0;
       this.ui('text-fallback').open = false;
       await this.speak(this.getSession().messages.at(-1).content, epoch);
     } catch (error) { if (this.current(epoch)) this.review('Unable to continue. Retry your answer below.'); }
   }
   interrupt() {
-    if (!this.active || this.stage !== 'speaking') return;
+    if (!this.active || this.stage !== 'speaking' || this.getSession()?.status !== 'active') return;
     this.releaseAudio(); this.listen(this.epoch);
   }
   releaseAudio() {

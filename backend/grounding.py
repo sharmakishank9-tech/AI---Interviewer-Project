@@ -1,8 +1,39 @@
-"""Source selection and validation for document-grounded interview questions."""
+﻿"""Source selection and validation for document-grounded interview questions."""
 import json
 import re
 
 CATEGORIES = ("technical", "behavioral", "scenario", "hr")
+
+
+# Only known phrases become spoken prompts. Never read arbitrary instructions
+# or contact details copied from uploaded documents aloud.
+TOPICS = (
+    'forecasting', 'SQL', 'budgeting', 'variance analysis', 'risk management',
+    'financial modeling', 'reporting', 'Python', 'APIs', 'testing', 'data pipelines',
+    'reconciliation', 'customer service', 'sales', 'recruiting', 'project management',
+    'Excel', 'Power BI', 'Tableau', 'cash flow', 'FP&A', 'financial analysis',
+    'accounting', 'auditing', 'financial statements', 'GAAP', 'SAP', 'QuickBooks',
+    'Java', 'JavaScript', 'TypeScript', 'React', 'Node.js', 'C++', 'C#', '.NET',
+    'AWS', 'Azure', 'GCP', 'Docker', 'Kubernetes', 'Terraform', 'CI/CD', 'Git',
+    'Linux', 'PostgreSQL', 'Spark', 'Airflow', 'ETL', 'Snowflake', 'machine learning',
+    'data modeling', 'data analysis', 'statistics', 'test automation', 'Selenium',
+    'product management', 'UX research', 'Figma', 'accessibility', 'Agile', 'Scrum',
+    'Salesforce', 'CRM', 'digital marketing', 'SEO', 'content strategy', 'negotiation',
+    'inventory management', 'logistics', 'procurement', 'customer support', 'payroll',
+    'onboarding', 'training', 'quality assurance', 'process improvement', 'scheduling',
+)
+PATTERNS = {topic: re.compile(r'(?<!\w)' + re.escape(topic) + r'(?!\w)', re.I) for topic in TOPICS}
+
+
+def topics(text):
+    return [name for name, pattern in PATTERNS.items() if pattern.search(text)]
+
+
+def topic_sources(jd, topic):
+    match = PATTERNS[topic].search(jd)
+    # Include both original chunks if a phrase straddles the chunk boundary.
+    return [{'id': f'JD-{i + 1}', 'text': jd[i*450:(i+1)*450]}
+            for i in range(match.start() // 450, (match.end() - 1) // 450 + 1)]
 
 
 def question_plan(count):
@@ -54,6 +85,27 @@ def grounded_messages(session, answer):
     return [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(evidence)}], sources, category
 
 
+PERSONAL = re.compile(
+    r"\b(?:marital|married|single or|pregnan\w*|spouse|children|childcare|family plans|"
+    r"how old|your age|birth ?date|date of birth|year (?:did you graduate|of birth)|"
+    r"your (?:religion|race|ethnicity|gender|health|nationality|disability)|"
+    r"sexual orientation|medical history|medical conditions?|where were you born|"
+    r"salary history|previous salary|current salary|are you (?:disabled|religious))\b", re.I)
+LEADING = re.compile(
+    r"\b(?:how|why|when|where) did you (?:successfully |personally )?"
+    r"(?:save|cut|reduce|increase|boost|raise|double|grow|achieve|improve|win|earn|lead|deliver)\b|"
+    r"\b(?:since you|given (?:that )?you|your (?:achievement|success) in)\b", re.I)
+QUANTITY = re.compile(r"[$€£₹]|\d|\b(?:hundred|thousand|million|billion|percent|dollars|rupees)\b", re.I)
+
+
+def check_question_content(question, cited):
+    """Conservative model-output checks. Source IDs alone cannot verify a claim."""
+    if PERSONAL.search(question) or LEADING.search(question) or QUANTITY.search(question):
+        raise ValueError("Use a neutral job-related prompt without assumed achievements or quantities")
+    if any(not any(PATTERNS[term].search(s["text"]) for s in cited) for term in topics(question)):
+        raise ValueError("Named topic does not appear in the cited evidence")
+
+
 def validate_question(raw, sources, category):
     try:
         value = json.loads(raw)
@@ -70,5 +122,7 @@ def validate_question(raw, sources, category):
         raise ValueError("Question label must match its planned category")
     if question.count("?") != 1 or not question.endswith("?") or len(question.split()) > 55:
         raise ValueError("Model must return one focused question under 55 words")
-    return {"category": category, "kind": kind, "sources": [available[i] for i in dict.fromkeys(ids)],
+    cited = [available[i] for i in dict.fromkeys(ids)]
+    check_question_content(question, cited)
+    return {"category": category, "kind": kind, "sources": cited,
             "content": question, "grounding_note": "Source IDs validated; semantic correctness is not guaranteed."}

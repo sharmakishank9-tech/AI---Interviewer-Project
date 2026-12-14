@@ -27,7 +27,11 @@ header{background:white;border-bottom:1px solid var(--line)}
 nav,main,footer{max-width:1344px;width:92%;margin:auto}
 nav{height:74px;gap:18px}
 .brand{font-size:23px;letter-spacing:-1px;font-weight:710;color:#161a34;gap:11px}
-.brand-sub{font-size:14px;color:var(--muted);padding-left:18px;border-left:1px solid #d9deeb}
+.brand{white-space:nowrap}
+.brand-ai,.brand-story h3{color:var(--primary)}
+.brand-sub{font-size:14px;color:var(--muted);padding-left:18px;border-left:1px solid var(--line)}
+.brand-story{border-left:3px solid var(--primary);padding-left:15px;margin-bottom:24px}
+#guide .heading{position:sticky;top:0;background:inherit;z-index:1}
 .nav-actions{margin-left:auto;gap:8px;color:#414960}
 .nav-actions button{font-weight:550}
 #theme,#help{padding:9px}
@@ -130,6 +134,19 @@ details p{font-size:13px;color:var(--muted);margin-top:10px}
 #reply{display:flex;align-items:center;gap:14px;margin-top:10px}
 #answer{margin:0}
 #reply button{flex-shrink:0}
+#conflict{padding:0 var(--pad) 12px;overflow-wrap:anywhere}
+.review-option{display:flex;gap:10px;align-items:center;cursor:pointer}
+.review-option input{width:17px;height:17px;margin:0;accent-color:var(--primary)}
+#review-interview{margin-top:18px}
+#debrief{width:min(94vw,660px)}
+#debrief .heading,#settings .heading{background:inherit;position:sticky;top:0;z-index:1}
+#review-body{overflow-wrap:anywhere}
+#review-body h3{margin:18px 0 10px}
+#review-body h3:first-child{margin-top:0}
+#review-body blockquote{border-left:3px solid var(--primary);margin:6px 0 17px;padding:0 12px;line-height:1.55}
+#review-body table{width:100%;text-align:left;border-collapse:collapse}
+#review-body th,#review-body td{border-bottom:1px solid var(--line);padding:8px 5px;font-size:13px}
+#review-body summary{padding:10px 0}
 .workspace:has(#text-fallback[open]) .stage[data-phase=ready] .actions{margin-top:12px}
 #status{padding:12px var(--pad);background:#f4f4ff;color:#393d93;font-size:13px}
 #overview h3{font-size:21px;margin:5px 0;letter-spacing:-.5px;overflow-wrap:anywhere}
@@ -245,5 +262,7 @@ body.immersive:has(#text-fallback[open]:not([hidden])) .stage{min-height:calc(10
 .dark article strong{color:#b5afff}
 .dark article.user strong{color:#76dfc4}
 .dark .field>small:not(:empty),.dark #setup-error{color:#ffaaa5}
-.dark .brand-sub{border-color:var(--line)}
+@media(min-width:741px) and (max-width:865px){nav{gap:10px}.brand-sub{font-size:12px;padding-left:10px}.nav-actions{gap:3px}}
+@media(min-width:600px) and (max-width:740px){.brand-sub{display:block;font-size:12px;padding-left:12px;margin-left:7px}}
+@media(max-width:355px){.brand{font-size:18px;gap:7px}.brand svg{width:28px}}
 .dark .stage{outline:1px solid var(--line)}

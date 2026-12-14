@@ -92,6 +92,32 @@ test('denied microphone preview keeps the setup usable',async()=>{
   assert.equal(element('start').disabled,false);
 });
 
+test('completed review renders topic references, quotes and full answers as plain text', async()=>{
+  const {context,element}=microphonePreview();
+  await flush();
+  const rendered=[];
+  context.document.createElement=tag=>({
+    append(){},
+    set textContent(text){rendered.push([tag,text]);}
+  });
+  element('debrief').showModal=()=>{element('debrief').open=true;};
+  Object.assign(element('review-body'),{replaceChildren(){},append(){}});
+  vm.runInContext("session={id:'review',status:'completed'}",context);
+  const answer='We tested <example> in SQL.';
+  context.fetch=async url=>({ok:true,json:async()=>({
+    role:'Analyst',answered_questions:1,review_note:'For human review.',
+    evidence:[{question:'What did you build?',answer}],
+    review:{sections:[{category:'technical',question_number:1,quote:answer,count:1}],
+      topics:[{term:'SQL',asked:[],mentioned:[1]}],follow_ups:[],
+      practice:{question_number:1,prompt:'What was your own role?'}}
+  })});
+  await context.showReview();
+  assert.doesNotMatch(element('review-body').textContent,/Could not load/);
+  assert.equal(rendered.filter(([tag,text])=>tag==='blockquote'&&text===answer).length,2);
+  assert.ok(rendered.some(([tag,text])=>tag==='td'&&text==='Q1'));
+  assert.ok(rendered.some(([tag,text])=>tag==='p'&&text==='What was your own role?'));
+});
+
 test('real correction form sends quick mode and resumes playback and listening', async()=>{
   const {context,element,state}=harness();
   Object.assign(context,{
@@ -208,6 +234,45 @@ test('finish submits recognized speech and speaks the next question', async()=>{
   const {voice,state}=harness(); await voice.start(); voice.audio.onended(); voice.finish(); await flush();
   assert.deepEqual(state.submitted,['I built APIs.']); assert.equal(voice.stage,'speaking'); voice.stop();
 });
+test('spoken repeat replays the question twice without spending a turn',async()=>{
+  const {voice,context,state}=harness();
+  const spoken=[];
+  context.fetch=async (path,options)=>{
+    if(path.endsWith('speak'))spoken.push(JSON.parse(options.body).text);
+    return {ok:true,blob:async()=>new Blob(['wav']),json:async()=>({text:'Could you please repeat the question?',retry:false})};
+  };
+  await voice.start();
+  for(let i=0;i<3;i++){voice.audio.onended();voice.finish();await flush();}
+  assert.deepEqual(spoken,Array(3).fill(state.session.messages[0].content));
+  assert.equal(voice.stage,'review');
+  assert.deepEqual(state.submitted,[]);
+  voice.stop();
+});
+
+test('opt-in transcript review keeps the microphone muted until a corrected answer is sent',async()=>{
+  const {voice,element,state,context,track}=harness();
+  element('review-speech').checked=true;
+  context.fetch=async()=>({ok:true,blob:async()=>new Blob(['audio']),json:async()=>({text:'I saved 14, 2%.',retry:false})});
+  await voice.start();voice.audio.onended();voice.finish();await flush();
+  assert.equal(voice.stage,'review');
+  assert.equal(track.enabled,false);
+  assert.equal(state.transcript,'I saved 14, 2%.');
+  assert.deepEqual(state.submitted,[]);
+  await voice.respond('I saved 14.2%.',voice.epoch);
+  assert.deepEqual(state.submitted,['I saved 14.2%.']);
+  assert.equal(voice.stage,'speaking');
+  voice.stop();
+});
+
+test('a normal answer mentioning a repeat request is still submitted',async()=>{
+  const {voice,state,context}=harness();
+  const text='I asked my teammate to repeat the question.';
+  context.fetch=async()=>({ok:true,blob:async()=>new Blob(['audio']),json:async()=>({text,retry:false})});
+  await voice.start();voice.audio.onended();voice.finish();await flush();
+  assert.deepEqual(state.submitted,[text]);
+  voice.stop();
+});
+
 test('pause cancels a pending microphone permission response', async()=>{
   const {voice,context,track}=harness(); let grant;
   context.navigator.mediaDevices.getUserMedia=()=>new Promise(resolve=>grant=resolve);
