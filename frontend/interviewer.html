@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Company Interviewer</title>
+<link rel="stylesheet" href="/interviewer.css"></head><body>
+<header><h1>Company Interviewer</h1><p>A voice interview tailored to your resume and the job requirements.</p></header>
+<main><aside><h2>Interview setup</h2><form id="setup">
+<label for="role">Job role</label><input id="role" maxlength="120" placeholder="e.g. Python developer or sales manager" required>
+<label for="experience">Experience level</label><input id="experience" maxlength="100" placeholder="e.g. Junior, 2 years">
+<label for="resume-file">Upload candidate resume</label><input id="resume-file" type="file" accept=".pdf,.docx,.txt"><small id="resume-import" role="status">PDF, Word (.docx), or text. Maximum 10 MB.</small>
+<label for="resume">Review resume text</label><textarea id="resume" maxlength="8000" rows="7" required placeholder="Upload your resume above, or paste text here"></textarea>
+<label for="jd-file">Upload job description</label><input id="jd-file" type="file" accept=".pdf,.docx,.txt"><small id="jd-import" role="status">PDF, Word (.docx), or text. Maximum 10 MB.</small>
+<label for="description">Review job description text</label><textarea id="description" maxlength="4000" rows="5" required placeholder="Upload the JD above, or paste text here"></textarea>
+<small>Review extracted text before starting. Scanned PDFs need OCR; older .doc files must be saved as .docx. Files are processed locally and not retained; reviewed text is saved with the interview.</small>
+<label for="limit">Number of questions</label><input id="limit" type="number" min="4" max="20" value="8">
+<label for="model">Local interview model</label><select id="model"><option value="phi3:mini">Phi-3 Mini</option><option value="mistral:latest">Mistral</option></select>
+<button id="start">Start interview</button></form>
+<small>Covers technical, behavioral, scenario and HR questions. Uses your documents and live answers, not live web facts. Source references help review questions but do not guarantee correctness.</small>
+<label for="history">Saved interviews</label><select id="history"><option value="">Choose an interview</option></select><button id="load" class="secondary">Open saved interview</button>
+</aside><section><h2 id="title">Ready when you are</h2><p id="status" role="status">Enter the role and requirements to begin.</p><div id="messages" aria-live="polite"></div>
+<div class="voice-panel">
+<h3>Voice conversation</h3><p id="voice-status" role="status">Checking local speech models...</p>
+<label for="voice-pause">Pause before sending your answer</label><select id="voice-pause"><option value="3000">3 seconds</option><option value="5000" selected>5 seconds</option><option value="8000">8 seconds</option><option value="0">Only when I click Finish answer</option></select>
+<div class="row"><button id="voice-start" type="button" disabled>Start voice conversation</button><button id="voice-stop" type="button" class="secondary" disabled>Pause voice</button></div>
+<div class="row"><button id="voice-finish" type="button" disabled>Finish answer</button><button id="voice-interrupt" type="button" class="secondary" disabled>Skip speech and answer</button></div>
+<label for="mic-level">Microphone level</label><meter id="mic-level" min="0" max="1" value="0"></meter>
+<small>Allow microphone access when prompted. Questions are spoken aloud; answer in English. Audio is processed locally and discarded; transcripts are saved with the interview. Use headphones to reduce echo. Each answer can last up to 2 minutes. Pause discards an unfinished recording.</small>
+</div>
+<details id="text-fallback"><summary>Transcript correction / optional typed answer</summary><form id="reply"><label for="answer">Your answer</label><textarea id="answer" maxlength="3000" rows="4" disabled></textarea><button id="send" disabled>Send answer</button></form></details>
+<button id="export" type="button" class="secondary" disabled>Download review record</button><small>The review record contains your responses, not an automated hiring decision.</small>
+</section></main>
+<script src="/voice.js"></script><script src="/interviewer.js"></script></body></html>

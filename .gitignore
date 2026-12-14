@@ -1,5 +1,13 @@
 .venv/
 venv/
+.training-venv/
+.voice-venv/
+.app-venv/
+.tools/
+/voice/models/
+/voice/output/
+/training/data/
+/training/output/
 __pycache__/
 *.py[cod]
 .env

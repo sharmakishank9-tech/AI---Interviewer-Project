@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review interview training turns</title>
+<style>body{font:16px system-ui;max-width:1000px;margin:30px auto;padding:0 20px;background:#101827;color:#eef2ff}video{width:100%;max-height:320px;position:sticky;top:0;background:black}article{padding:16px;border:1px solid #526079;margin:14px 0}textarea{width:98%;min-height:90px}button,select,input{margin:8px;padding:8px}label{display:inline-block}#status{color:#addcfc}</style>
+<h1>Review interview training turns</h1>
+<p>Open the recording and its JSON review file. Listen to each segment, correct its text, and identify the speaker. Split mixed-speaker segments in the JSON file before approving. Files stay in this browser; nothing is uploaded.</p>
+<label>Recording <input id="videoFile" type="file" accept="video/*"></label>
+<label>Review JSON <input id="jsonFile" type="file" accept=".json"></label>
+<video id="video" controls></video>
+<p id="status" role="status">No review loaded.</p><div id="turns"></div>
+<label><input id="suitable" type="checkbox">This recording contains suitable interviewer/candidate exchanges.</label>
+<label><input id="approved" type="checkbox">I checked all text and speakers and removed personal details.</label>
+<button id="save">Download reviewed JSON</button>
+<script>
+let documentData=null, videoURL=null;
+const el=id=>document.getElementById(id);
+el('videoFile').onchange=e=>{if(videoURL)URL.revokeObjectURL(videoURL);videoURL=URL.createObjectURL(e.target.files[0]);el('video').src=videoURL;};
+el('jsonFile').onchange=async e=>{try{const data=JSON.parse(await e.target.files[0].text());if(!Array.isArray(data.turns)||!data.recording_id)throw Error('Invalid review file');documentData=data;el('turns').replaceChildren();el('suitable').checked=!!data.suitable_interview;el('approved').checked=!!data.approved;
+data.turns.forEach((turn,index)=>{const card=document.createElement('article');const play=document.createElement('button');play.textContent=`Play ${turn.timestamp}`;play.onclick=()=>{el('video').currentTime=turn.start??turn.timestamp.split(':').reduce((n,x)=>60*n+Number(x),0);el('video').play();};const speaker=document.createElement('select');['unknown','interviewer','candidate'].forEach(value=>{const option=document.createElement('option');option.value=value;option.textContent=value;speaker.append(option);});speaker.value=turn.speaker;speaker.onchange=()=>{turn.speaker=speaker.value;turn.approved=false;check.checked=false;};const text=document.createElement('textarea');text.value=turn.text;text.setAttribute('aria-label',`Turn ${index+1} text`);text.oninput=()=>{turn.text=text.value;turn.approved=false;check.checked=false;};const label=document.createElement('label');const check=document.createElement('input');check.type='checkbox';check.checked=!!turn.approved;check.onchange=()=>{turn.approved=check.checked;};label.append(check,document.createTextNode('Text and speaker verified'));card.append(play,speaker,text,label);el('turns').append(card);});el('status').textContent=`${data.turns.length} segments loaded. Download and replace the matching file in training/data/review after review.`;}catch(error){documentData=null;el('status').textContent=error.message;}};
+el('save').onclick=()=>{if(!documentData)return;documentData.suitable_interview=el('suitable').checked;documentData.approved=el('approved').checked;if(documentData.approved&&(!documentData.turns.length||documentData.turns.some(t=>!t.approved||!['interviewer','candidate'].includes(t.speaker)||!t.text.trim()))){el('status').textContent='Every turn needs verified text and a speaker label before recording approval.';return;}const url=URL.createObjectURL(new Blob([JSON.stringify(documentData,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=documentData.recording_id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+</script></html>
