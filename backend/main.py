@@ -5,7 +5,6 @@ from pathlib import Path
 from uuid import uuid4
 from threading import Lock
 import shutil
-import traceback
 
 
 from backend.audio_extractor import extract_audio
@@ -141,9 +140,6 @@ def analyze_interview(
     try:
 
         print("\nStarting interview analysis")
-        print(f"Candidate: {candidate_name}")
-        print(f"Company: {company_name}")
-        print(f"Role: {job_role}")
 
         # Save uploaded interview file
         with open(video_path, "wb") as buffer:
@@ -211,11 +207,11 @@ def analyze_interview(
 
     except Exception as error:
 
-        traceback.print_exc()
+        print(f"Interview analysis failed ({type(error).__name__})")
 
         raise HTTPException(
             status_code=500,
-            detail=str(error)
+            detail="Analysis failed. Check the media format and local model availability."
         )
 
     finally:

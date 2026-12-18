@@ -16,8 +16,8 @@ class TurnConflict(ValueError):
 def commit(store, before, after):
     after['version'] = before.get('version', 0) + 1
     with closing(sqlite3.connect(store.path)) as db, db:
-        cursor = db.execute('UPDATE live_sessions SET data=? WHERE id=? AND data=?',
-                            (json.dumps(after), before['id'], json.dumps(before)))
+        cursor = db.execute('UPDATE live_sessions SET data=? WHERE id=? AND data=? AND owner=?',
+                            (json.dumps(after), before['id'], json.dumps(before), store.owner))
         if cursor.rowcount != 1:
             raise TurnConflict('This interview changed. Reload it before continuing.')
 
@@ -94,7 +94,8 @@ def reliable_answer_events(store, identifier, answer, generate, provider, ground
         for question in FALLBACKS[category]:
             if not repeated(question,session['messages']):
                 return {'content':question,'category':category,'kind':'hypothetical' if category=='scenario' else 'grounded',
-                        'sources':[], 'generation_method':'standard_repetition_fallback'}
+                        'sources':[{'id':'JD-1', 'text':session['job_description'][:450]}],
+                        'generation_method':'standard_repetition_fallback'}
         raise RuntimeError('No unused fallback remains; trainer review is required')
     try:
         # Buffer output until the entire next turn is durable. A disconnected client
@@ -113,7 +114,7 @@ def reliable_answer_events(store, identifier, answer, generate, provider, ground
         commit(store,claimed,result)
     except Exception as error:
         failed=copy.deepcopy(claimed)
-        failed['pending_turn'].update(status='failed',error=str(error),generation_seconds=round(time.monotonic()-started,3),duplicate_rejections=duplicate_rejections)
+        failed['pending_turn'].update(status='failed',error=type(error).__name__,generation_seconds=round(time.monotonic()-started,3),duplicate_rejections=duplicate_rejections)
         failed.setdefault('turn_events',[]).append(copy.deepcopy(failed['pending_turn']))
         try: commit(store,claimed,failed)
         except TurnConflict: pass

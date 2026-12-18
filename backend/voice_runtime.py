@@ -2,6 +2,7 @@
 from importlib.util import find_spec
 from io import BytesIO
 from pathlib import Path
+import math
 import threading
 import time
 from collections import OrderedDict
@@ -40,7 +41,8 @@ def decode_recording(data):
 def transcript_result(segments):
     segments = list(segments)
     text = " ".join(s.text.strip() for s in segments).strip()
-    uncertain = (not text or any(s.avg_logprob < -1.0 or s.no_speech_prob > 0.6 for s in segments))
+    uncertain = (not text or any(not math.isfinite(s.avg_logprob) or not math.isfinite(s.no_speech_prob)
+                                or s.avg_logprob < -1.0 or s.no_speech_prob > 0.6 for s in segments))
     if len(text) > 3000:
         return {"text": text, "retry": True, "message": "Please give a shorter answer; the transcript exceeds 3,000 characters."}
     return {"text": text, "retry": uncertain,
@@ -49,7 +51,8 @@ def transcript_result(segments):
 
 class VoiceRuntime:
     def __init__(self):
-        self.lock = threading.Lock()
+        self.synthesis_lock = threading.Lock()
+        self.recognition_lock = threading.Lock()
         self.tts = None
         self.stt = None
         self.cached_speech = OrderedDict()
@@ -71,7 +74,7 @@ class VoiceRuntime:
         if not isinstance(text, str) or not text.strip() or len(text) > 1500:
             raise ValueError("Speech text must contain 1 to 1,500 characters")
         self.require_ready()
-        with self.lock:
+        with self.synthesis_lock:
             if text in self.cached_speech:
                 self.cached_speech.move_to_end(text)
                 return self.cached_speech[text]
@@ -90,13 +93,16 @@ class VoiceRuntime:
             return result
 
     def warm_recognition(self):
-        with self.lock:
-            if self.stt is None:
-                from faster_whisper import WhisperModel
-                self.stt = WhisperModel(str(MODELS / "whisper-base.en"), device="cpu",
-                                        compute_type="int8", cpu_threads=4, local_files_only=True)
+        with self.recognition_lock:
+            self._load_recognizer()
 
-    def transcribe(self, data):
+    def _load_recognizer(self):
+        if self.stt is None:
+            from faster_whisper import WhisperModel
+            self.stt = WhisperModel(str(MODELS / "whisper-base.en"), device="cpu",
+                                    compute_type="int8", cpu_threads=4, local_files_only=True)
+
+    def transcribe(self, data, *, preview=False):
         if not data or len(data) > MAX_AUDIO_BYTES:
             raise ValueError("Audio must contain 1 byte to 20 MB")
         self.require_ready()
@@ -110,12 +116,27 @@ class VoiceRuntime:
             raise ValueError("Please record an answer between 0.25 and 120 seconds")
         # Boost quiet audio without clipping. VAD still rejects silence.
         peak = float(abs(samples).max())
-        if 0.0001 < peak < 0.1:
+        if not math.isfinite(peak) or peak <= 0.0001:
+            return dict(transcript_result([]), audio_seconds=round(duration, 2),
+                        stt_seconds=round(time.monotonic()-started, 2))
+        if peak < 0.1:
             samples *= min(16, 0.1 / peak)
-        self.warm_recognition()
-        with self.lock:
-            segments, _ = self.stt.transcribe(samples, language="en", beam_size=3,
-                                            vad_filter=True, condition_on_previous_text=False)
+        # Drafts are disposable. Never queue them behind an answer, and
+        # bound inference even when a recording starts with a long silence.
+        if not self.recognition_lock.acquire(blocking=not preview):
+            return {"text": "", "retry": True}
+        try:
+            self._load_recognizer()
+            options = {"beam_size": 3}
+            if preview:
+                samples = samples[-6 * 16000:]
+                # An incomplete phrase can otherwise trigger several costly
+                # decoding retries while the final answer waits for the CPU.
+                options = {"beam_size": 1, "temperature": 0.0, "max_new_tokens": 48}
+            segments, _ = self.stt.transcribe(samples, language="en", vad_filter=True,
+                                              condition_on_previous_text=False, **options)
             result = transcript_result(segments)
+        finally:
+            self.recognition_lock.release()
         result.update(audio_seconds=round(duration, 2), stt_seconds=round(time.monotonic() - started, 2))
         return result

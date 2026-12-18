@@ -52,19 +52,24 @@
    <p id="intro">Add a role, résumé and job description to begin.</p>
    <p id="voice-status" role="status" hidden>Checking voice availability…</p>
    <div id="mic-box" hidden><meter id="mic-level" min="0" max="1" value="0" aria-label="Microphone level"></meter></div>
+   <div id="live-answer" hidden>
+    <div class="live-copy">
+     <strong>Live transcript</strong>
+     <div id="live-transcript" aria-live="polite" aria-atomic="true" tabindex="0"></div>
+    </div>
+    <button id="voice-next" type="button" aria-label="Next, finish my spoken answer" disabled>Next</button>
+   </div>
    <button id="back-to-setup" data-icon="sliders">Back to setup</button>
    <div class="actions" id="voice-actions" hidden>
     <button id="voice-start" data-icon="mic" disabled>Start voice</button>
-    <button id="voice-stop" data-icon="pause" disabled>Pause</button>
     <button id="voice-again" hidden data-icon="mic">Record again</button>
-    <button id="voice-finish" data-icon="check" disabled>Finish answer</button>
-    <button id="voice-interrupt" data-icon="skip" disabled>Skip to answer</button>
    </div>
    <small id="voice-timing"></small>
   </div>
   <div class="stage-foot" id="standby-info">
    <button id="check-mic" data-icon="mic">Test microphone</button>
    <span data-icon="mic" id="mic-state" hidden>Mic off</span>
+   <button id="voice-stop" data-icon="stop" hidden>Stop voice</button>
    <button id="audio-config" data-icon="sliders">Voice settings</button>
   </div>
  </section>
@@ -85,8 +90,8 @@
 <dialog id="settings" aria-labelledby="settings-title"><div class="heading"><h2 id="settings-title" data-icon="settings">Settings</h2><button data-close aria-label="Close" data-icon="close"></button></div>
  <div class="content"><label for="voice-mode">Questions for voice and text</label><select id="voice-mode"><option value="quick">Quick guided questions</option><option value="model">Generate with interview model</option></select>
  <p>Quick mode selects prepared prompts using your documents and answers. Model mode can take longer and falls back to a guided question if generation stalls.</p>
- <label for="voice-pause">Pause before sending</label><select id="voice-pause"><option value="1500">1.5 seconds</option><option value="2000" selected>2 seconds</option><option value="3000">3 seconds</option><option value="5000">5 seconds</option><option value="8000">8 seconds</option><option value="0">Only when I click Finish answer</option></select>
- <p>Choose a longer pause if you need more time to think.</p>
+ <label for="voice-pause">Conversation pace</label><select id="voice-pause"><option value="auto" selected>Automatic</option><option value="relaxed">Extra thinking time</option></select>
+ <p>Cadence listens for the end of your answer and moves on automatically. Keep speaking to continue the same answer.</p>
  <label class="review-option"><input id="review-speech" type="checkbox">Review each transcript before sending</label>
  <p>Check names, numbers and technical terms before continuing. Say “Please repeat the question” to hear it again without submitting an answer.</p>
  <label for="model">Interview model</label><select id="model"><option value="phi3:mini">Phi-3 Mini</option><option value="mistral:latest">Mistral</option></select>
@@ -96,7 +101,10 @@
  <div class="content" id="review-body" role="status"></div>
 </dialog>
 <dialog id="saved" aria-labelledby="saved-title"><div class="heading"><h2 id="saved-title" data-icon="history">Interview history</h2><button data-close aria-label="Close" data-icon="close"></button></div>
- <div class="content"><label for="history">Recent interviews</label><select id="history"></select><small id="history-status"></small><button class="primary wide" id="load">Open interview</button></div></dialog>
+ <div class="content"><label for="history">Recent interviews</label><select id="history"></select><small id="history-status" role="status"></small>
+  <button class="primary wide" id="load">Open interview</button>
+  <button class="link" id="delete-interview" type="button">Delete selected interview</button>
+ </div></dialog>
 <dialog id="guide" aria-labelledby="guide-title"><div class="heading"><h2 id="guide-title">Using Cadence AI</h2><button data-close aria-label="Close" data-icon="close"></button></div>
  <div class="content">
   <section class="brand-story">
@@ -104,8 +112,8 @@
    <p>Cadence (pronounced <em>KAY-dens</em>) is the natural rhythm of speech. In an interview, it’s knowing when to listen, when to leave room for thought, and when to ask a follow-up or move on.</p>
   </section>
   <h3>Prepare the interview</h3><p>Enter a role and add both documents. Review the text for missing lines or unusual characters. Convert older .doc files to .docx first.</p>
-  <h3>Speak or type</h3><p>Allow microphone access for voice. Speak in English after the question finishes. You have 20 seconds to begin and up to two minutes to answer. Pausing or switching tabs discards an unfinished recording. Headphones help prevent echo.</p>
-  <h3>Repeat or correct</h3><p>Say “Please repeat the question” to hear the current question again. In Settings, turn on transcript review to check each spoken answer before sending.</p>
+  <h3>Hands-free interviews</h3><p>Allow microphone access once, then speak in English when you see Listening. A live draft appears below the question and may change as the recording is checked. Pause to send automatically or choose Next to finish speaking now. Say “Give me a moment” for more time. You have up to two minutes per answer. Stop voice or switch tabs to turn off the microphone and discard any unfinished recording.</p>
+  <h3>Voice controls</h3><p>Say “Please repeat the question” to hear it again or “Stop voice” to turn off the microphone after recognition. For immediate control, use Stop voice in the footer. Transcript review is optional in Settings.</p>
   <h3>Review and resume</h3><p>Open History to continue a saved interview. Expand source excerpts to check the questions. Export downloads a JSON review record. Generated questions can contain mistakes and require human review.</p>
   <button data-close class="primary wide">Got it</button>
  </div>

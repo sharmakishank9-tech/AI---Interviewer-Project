@@ -1,0 +1,105 @@
+industry|role|expected|job_description
+Finance|Financial analyst|forecasting|Perform forecasting, variance analysis and budgeting.
+Data|Data engineer|ETL|Build ETL, Airflow and SQL pipelines.
+People|Recruiter|recruiting|Manage recruiting and onboarding.
+Design|UX designer|UX research|Conduct UX research and design in Figma.
+Logistics|Warehouse coordinator|logistics|Manage logistics, procurement and inventory management.
+Software|Software tester|Selenium|Use Selenium for test automation and regression testing.
+Environment|Marine biologist|plankton species|Identify plankton species and survey coral habitats.
+Arts|Museum conservator|pigment stability|Assess pigment stability, plan reversible treatments and document fresco deterioration.
+Language|Translator|legal documents|Translate legal documents from Spanish, preserve terminology and proofread.
+Food|Baker|fermentation|Mix dough, control fermentation and bake sourdough.
+Design|Architect|BIM models|Design buildings, produce BIM models and coordinate with surveyors.
+Education|Violin teacher|bow control|Teach bow control, sight reading and scales.
+Environment|Forest ranger|trail erosion|Monitor trail erosion and map nesting zones.
+Environment|Hydrologist|stream discharge|Measure stream discharge. Interpret seasonal runoff.
+Environment|Arborist|tree canopies|Inspect tree canopies for decay and plan pruning cycles.
+Environment|Soil scientist|soil horizons|Classify soil horizons and measure nutrient retention.
+Environment|Glaciologist|glacier velocity|You will calculate glacier velocity and interpret ice cores.
+Environment|Coastal planner|shoreline retreat|Map shoreline retreat. Review dune restoration plans.
+Environment|Meteorologist|radar imagery|Interpret radar imagery and track storm fronts.
+Environment|Park naturalist|nature walks|Lead nature walks and document local flora.
+Food|Chocolatier|cocoa butter|Monitor cocoa butter crystallization and design seasonal fillings.
+Food|Coffee roaster|roast profiles|Develop roast profiles and compare tasting notes.
+Food|Cheesemaker|curd texture|Assess curd texture and monitor ripening conditions.
+Food|Catering manager|banquet menus|Plan banquet menus and coordinate serving teams.
+Food|Tea buyer|leaf grades|Compare leaf grades and negotiate harvest contracts.
+Food|Orchard manager|harvest windows|Estimate harvest windows. Manage irrigation cycles.
+Food|Pastry chef|laminated pastry|Prepare laminated pastry and design plated desserts.
+Food|Vineyard manager|canopy density|Evaluate canopy density and record fruit maturity.
+Arts|Ceramic artist|glaze recipes|Develop glaze recipes and operate electric kilns.
+Arts|Music director|orchestral scores|Interpret orchestral scores and coordinate rehearsals.
+Arts|Textile designer|weave structures|Design weave structures. Select natural fibres.
+Arts|Film editor|dialogue scenes|Edit dialogue scenes and coordinate colour grading.
+Arts|Lighting designer|stage lighting|Design stage lighting and program performance cues.
+Arts|Gallery curator|exhibition themes|Research exhibition themes and negotiate artwork loans.
+Arts|Bookbinder|leather bindings|Restore leather bindings. Prepare archival enclosures.
+Arts|Piano technician|piano actions|Regulate piano actions and repair dampers.
+Arts|Photographer|studio portraits|Capture studio portraits and edit contact sheets.
+Education|Math tutor|linear algebra|Teach linear algebra and design practice exercises.
+Education|Instructional designer|lesson objectives|Write lesson objectives. Develop interactive assessments.
+Education|Literacy coach|reading fluency|Assess reading fluency and coach classroom teachers.
+Education|Librarian|catalog records|Maintain catalog records and guide literature searches.
+Education|School coordinator|field trips|Coordinate field trips and plan school events.
+Education|Swim instructor|stroke mechanics|Teach stroke mechanics and assess progress.
+Education|Debate coach|argument structure|Evaluate argument structure. Organize tournaments.
+Education|Science educator|planetarium shows|Develop planetarium shows and lead public workshops.
+Design|Landscape designer|planting plans|Create planting plans and assess site drainage.
+Design|Industrial designer|ergonomic prototypes|Build ergonomic prototypes and review manufacturing tolerances.
+Design|Interior designer|space layouts|Design space layouts and select furniture finishes.
+Design|Graphic designer|brand guidelines|Develop brand guidelines. Produce campaign artwork.
+Design|Pattern maker|garment patterns|Draft garment patterns and check sizing consistency.
+Design|Cartographer|topographic maps|Produce topographic maps and validate coordinate systems.
+Design|Exhibit designer|visitor routes|Plan visitor routes. Build scale mockups.
+Design|Game designer|puzzle difficulty|Balance puzzle difficulty and analyze playtest feedback.
+Engineering|Civil engineer|bridge loads|Calculate bridge loads and inspect expansion joints.
+Engineering|Acoustics engineer|reverberation time|Measure reverberation time. Model room reflections.
+Engineering|Solar designer|panel orientation|Optimize panel orientation and estimate annual output.
+Engineering|Optical engineer|lens assemblies|Design lens assemblies and measure image distortion.
+Engineering|Reliability engineer|failure modes|Identify failure modes and plan preventive maintenance.
+Engineering|Robotics engineer|motion trajectories|Program motion trajectories and calibrate sensors.
+Engineering|Packaging engineer|carton strength|Test carton strength and design reusable inserts.
+Engineering|Building surveyor|roof drainage|Inspect roof drainage. Document structural defects.
+Engineering|Water engineer|pipe networks|Model pipe networks and measure pressure losses.
+Engineering|Audio engineer|vocal tracks|Mix vocal tracks and monitor signal levels.
+Data|Analytics engineer|dbt|Required skills: dbt, dimensional modelling and lineage graphs.
+Data|GIS specialist|QGIS|Tools: QGIS, GeoPackage and raster mosaics.
+Data|Statistician|sampling frames|Design sampling frames and estimate confidence intervals.
+Data|Database administrator|PostgreSQL|Maintain PostgreSQL clusters and verify recovery procedures.
+Data|Econometrician|panel regressions|Estimate panel regressions. Interpret policy indicators.
+Data|Data steward|metadata standards|Maintain metadata standards and resolve duplicate records.
+Data|Product analyst|funnel metrics|Define funnel metrics and analyze retention cohorts.
+Software|Frontend developer|React|Build React components and review accessibility.
+Software|Platform engineer|Terraform|Manage Terraform modules and operate Kubernetes clusters.
+Software|Mobile developer|Kotlin|Experience with Kotlin and offline synchronization.
+Software|Embedded developer|FreeRTOS|Required skills: FreeRTOS, SPI and board diagnostics.
+Software|Rendering engineer|shader programs|Write shader programs and optimize frame times.
+Software|Release manager|release branches|Coordinate release branches and document rollback criteria.
+Software|Backend developer|APIs|Design APIs and implement request tracing.
+Software|Scientific programmer|Fortran|Proficiency in Fortran and numerical solvers.
+Finance|Treasury analyst|cash flow|Monitor cash flow. Manage bank relationships.
+Finance|Cost accountant|cost allocations|Verify cost allocations and reconcile standard costs.
+Finance|Credit analyst|credit risk|Evaluate credit risk and interpret repayment histories.
+Finance|Actuary|loss triangles|Analyze loss triangles and estimate claim reserves.
+Finance|Tax associate|tax returns|Prepare tax returns and reconcile deduction records.
+Finance|Fund administrator|unit prices|Calculate unit prices. Review subscription records.
+Finance|Bookkeeper|QuickBooks|Use QuickBooks for reconciliation and maintain expense records.
+Logistics|Freight planner|container loads|Plan container loads and coordinate port transfers.
+Logistics|Rail dispatcher|train movements|Monitor train movements and coordinate platform assignments.
+Logistics|Fleet manager|vehicle utilization|Track vehicle utilization and schedule service visits.
+Logistics|Customs broker|tariff codes|Interpret tariff codes and prepare customs declarations.
+Logistics|Demand planner|stock levels|Forecast stock levels and review replenishment cycles.
+Logistics|Travel coordinator|group itineraries|Prepare group itineraries and compare accommodation options.
+People|Benefits specialist|enrollment records|Maintain enrollment records and explain coverage options.
+People|Facilitator|workshops|Plan workshops and document group decisions.
+People|Volunteer coordinator|volunteer shifts|Schedule volunteer shifts and organize orientation events.
+People|Community manager|member feedback|Collect member feedback and moderate forum discussions.
+Language|Copy editor|manuscripts|Edit manuscripts and maintain house style.
+Language|Court interpreter|court proceedings|Interpret court proceedings and review legal vocabulary.
+Language|Subtitler|subtitle timing|Check subtitle timing. Translate dialogue for screen.
+Language|Technical writer|installation guides|Write installation guides and document release changes.
+Language|Lexicographer|dictionary entries|Draft dictionary entries and analyze corpus citations.
+Health operations|Clinic administrator|appointment queues|Manage appointment queues and coordinate referrals.
+Health operations|Medical coder|ICD-10|Knowledge of ICD-10 and chart abstraction.
+Health operations|Rehabilitation coordinator|care transitions|Coordinate care transitions and schedule progress reviews.
+Health operations|Hospital porter|patient transfers|Coordinate patient transfers and document handovers.

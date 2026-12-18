@@ -10,7 +10,7 @@ from http.server import ThreadingHTTPServer
 from pypdf import PdfWriter
 from pypdf.generic import DictionaryObject, NameObject, DecodedStreamObject
 from backend.document_import import extract_document, MAX_UPLOAD
-from backend.live_interviewer import Store, handler_class
+from backend.live_interviewer import Store, handler_class, validate_config
 
 
 def pdf_fixture(text="Build Python APIs and automated tests.", encrypted=False):
@@ -50,9 +50,15 @@ class DocumentImportTests(unittest.TestCase):
 
     def test_limits_and_no_silent_truncation(self):
         with self.assertRaises(ValueError): extract_document(b'x' * (MAX_UPLOAD + 1), 'a.txt', 'resume')
-        result = extract_document(b'x' * 9000, 'a.txt', 'resume')
-        self.assertEqual(len(result['text']), 9000)
-        self.assertTrue(result['warnings'])
+        for kind in ('resume', 'job_description'):
+            with self.subTest(kind=kind):
+                result = extract_document(b'x' * 10_001, 'a.txt', kind)
+                self.assertEqual(len(result['text']), 10_001)
+                self.assertIn('10,000', result['warnings'][0])
+                config = dict(role='Developer', resume='Developer', job_description='Write tests')
+                config[kind] = result['text']
+                with self.assertRaisesRegex(ValueError, kind):
+                    validate_config(config)
         with self.assertRaises(ValueError): extract_document(b'text', 'a.txt', 'wrong')
 
     def test_docx_expansion_limit(self):
@@ -60,6 +66,16 @@ class DocumentImportTests(unittest.TestCase):
         with ZipFile(output, 'w') as archive:
             for index in range(501): archive.writestr(str(index), '')
         with self.assertRaises(ValueError): extract_document(output.getvalue(), 'large.docx', 'resume')
+
+    def test_word_text_budget_and_unsupported_declarations(self):
+        for document in ('<!DOCTYPE document><document/>'.encode('utf-16'),
+                         ('<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                          '<w:t>' + 'd'*200001 + '</w:t></w:p>').encode()):
+            output = BytesIO()
+            with ZipFile(output,'w') as archive:
+                archive.writestr('word/document.xml',document)
+            with self.assertRaisesRegex(ValueError,'Unsupported XML|too long'):
+                extract_document(output.getvalue(),'review.docx','resume')
 
     def test_http_upload_both_documents_then_start_interview(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -76,5 +92,18 @@ class DocumentImportTests(unittest.TestCase):
                 self.assertEqual(session['resume'], resume['text'])
                 self.assertEqual(session['job_description'], jd['text'])
                 self.assertEqual(session['status'], 'active')
+                # Both documents can reach the limit in the same session,
+                # even when JSON encodes non-ASCII characters as escapes.
+                text = 'Write tests. ' * 7 + 'Developer' + '工程師。' * 2475
+                self.assertEqual(len(text), 10_000)
+                documents = {}
+                for kind in ('resume', 'job_description'):
+                    imported = post(f'/api/documents/extract?kind={kind}&filename=file.txt', text.encode())
+                    self.assertEqual(imported['limit'], 10_000)
+                    self.assertEqual(imported['warnings'], [])
+                    documents[kind] = imported['text']
+                session = post('/api/sessions', json.dumps(dict(role='Developer', **documents)).encode())
+                for kind in documents:
+                    self.assertEqual(session[kind], text)
             finally:
                 server.shutdown(); server.server_close(); worker.join()

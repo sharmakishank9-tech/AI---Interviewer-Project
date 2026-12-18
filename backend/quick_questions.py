@@ -1,6 +1,8 @@
 ﻿"""Low-latency voice questions selected from local prompts and document evidence."""
 from backend.interview_review import PROBES, RESULT, planned_probe, DECLINE
-from backend.grounding import source_chunks, PATTERNS, topics, topic_sources
+from backend.grounding import source_chunks, role_plan
+from backend.interview_memory import conflicts, select_focus, OBSERVER
+from backend.role_plan import excerpts, term_pattern
 from backend.reliable_turns import repeated
 
 
@@ -44,35 +46,88 @@ PROMPTS = {
 }
 
 
+def clarification(session, answer):
+    """Ask once, using exact conflicting excerpts without reading claims aloud."""
+    category = session['question_plan'][session['question_count']]
+    if category not in ('technical', 'behavioral') or session['messages'][-1].get('probe'):
+        return None
+    plan = role_plan(session)
+    for flag in conflicts(session, plan, answer):
+        if flag['asked'] or flag['answer_number'] != session['question_count']:
+            continue
+        term = flag['term']
+        origin = 'your resume' if flag['source'] == 'RESUME' else 'an earlier answer'
+        if term:
+            question = (f'You mentioned no experience with {term}, while {origin} suggests some use. '
+                        f'What exposure, if any, have you had to {term}?')
+        else:
+            question = (f'To help me understand how this example relates to {origin}, '
+                        'which responsibilities, if any, did you handle yourself?')
+        if repeated(question, session['messages']):
+            continue
+        item = next((x for x in plan if x['term'] == term), None)
+        sources = excerpts(session['job_description'], item) if item else session['messages'][-1].get('sources', [])
+        job = [s for s in sources if s['id'].startswith('JD-')]
+        return dict(content=question, category=category, probe='clarification', clarifies=flag['key'],
+                    kind='grounded', generation_method='guided_clarification',
+                    sources=(job or [{'id':'JD-1', 'text':session['job_description'][:450]}]) + [
+                        {'id':flag['source'] + '-CLAIM', 'text':flag['quote']},
+                        {'id':f"ANSWER-Q{flag['answer_number']}", 'text':flag['answer_quote']}])
+
+
 def quick_question(session, answer):
     category = session['question_plan'][session['question_count']]
     if category == 'hr':
         from backend.live_interviewer import grounded_question
         return grounded_question(session, answer)
     history = session['messages']
-    sources = source_chunks(session, answer)
+    clarify = clarification(session, answer)
+    if clarify:
+        return clarify
     jd = session['job_description']
-    matches = topics(jd)
+    plan = role_plan(session)
     probe = planned_probe(session, answer)
     if probe and not repeated(PROBES[probe], history):
+        # A follow-up still concerns the prior question, not the next topic.
+        previous = [s for s in history[-1].get('sources', []) if s['id'].startswith('JD-')]
+        sources = source_chunks(session, answer)
+        if previous:
+            sources = previous + [s for s in sources if not s['id'].startswith('JD-')]
         return dict(content=PROBES[probe], category=category, sources=sources,
                     kind='grounded', probe=probe, generation_method='guided_follow_up')
 
-    def priority(topic):
-        search = PATTERNS[topic].search
-        return (any(search(m['content']) for m in history if m['role'] == 'assistant'),
-                not search(answer), not search(session['resume']))
-
-    topic = min(matches, key=priority) if matches else 'a key responsibility in this role'
+    focus = select_focus(session, plan, answer)
+    sources = source_chunks(session, answer, focus)
+    topic = focus['term'] if focus else 'a key responsibility in this role'
     prompts = [q.format(topic) for q in PROMPTS[category]]
-    if not matches and category == 'technical':
+    task = f"{focus['verb']} {topic}" if focus and focus['verb'] else None
+    if not focus and category == 'technical':
         prompts[0] = 'How would you verify the quality of your work in this role?'
+    if focus and category == 'behavioral':
+        prompts[0] = f'Can you share an example of explaining a decision about {topic} to a colleague?'
+        prompts[1] = f'Can you share a past example of managing priorities relevant to {topic}?'
+        if OBSERVER.search(answer) or DECLINE.search(answer):
+            prompts.insert(0, f'What have you learned from others that could help you {task or "work on " + topic}?')
+    if focus and category == 'scenario':
+        prompts[1] = f'Imagine two colleagues disagree about {topic}. How would you help them reach a decision?'
+        prompts[2] = f'Suppose a deadline changes while you are working on {topic}. What would you prioritize?'
+        if task:
+            prompts[0] = f'Suppose you need to {task} with incomplete information. What would you check first?'
     if category == 'technical':
         if RESULT.search(answer):
             prompts.append(prompts.pop(0))
         if topic in TECHNICAL:
             prompts.insert(0, TECHNICAL[topic])
-        if DECLINE.search(answer):
+        elif task:
+            prompts.insert(0, f'How would you {task} and check the quality of your work?')
+        if not focus and plan:
+            prompts = [
+                'How would you approach learning an unfamiliar task for this role?',
+                'What similar skill could you draw on while you learn?',
+                'How would you decide when to ask a colleague for help?',
+                'What would a useful first practice exercise look like?',
+                'How would you check your progress as you learn?']
+        elif DECLINE.search(answer):
             prompts.insert(0, f'If you were new to {topic}, what would you learn first?')
     question = next((q for q in prompts if not repeated(q, history)), None)
     if not question:
@@ -81,8 +136,8 @@ def quick_question(session, answer):
         question = next((q for q in FALLBACKS[category] if not repeated(q, history)), None)
         if not question:
             raise RuntimeError('No unused guided question remains for this category')
-    if matches and PATTERNS[topic].search(question):
-        sources = topic_sources(jd, topic) + [s for s in sources if not s['id'].startswith('JD-')]
+    if focus and term_pattern(topic).search(question):
+        sources = excerpts(jd, focus) + [s for s in sources if not s['id'].startswith('JD-')]
     return dict(content=question, category=category, sources=sources,
                 kind='hypothetical' if category=='scenario' else 'grounded',
                 generation_method='quick_guided')

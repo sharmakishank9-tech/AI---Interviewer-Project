@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 import urllib.request
 import urllib.error
 import wave
@@ -19,6 +20,7 @@ class VoiceTests(unittest.TestCase):
         self.assertTrue(transcript_result([])['retry'])
         self.assertTrue(transcript_result([segment('maybe', log=-1.8)])['retry'])
         self.assertTrue(transcript_result([segment('noise', silence=0.9)])['retry'])
+        self.assertTrue(transcript_result([segment('noise', log=float('nan'))])['retry'])
         self.assertTrue(transcript_result([segment('a'*3001)])['retry'])
         result = transcript_result([segment(' I built APIs. '), segment(' I wrote tests. ')])
         self.assertFalse(result['retry'])
@@ -30,6 +32,31 @@ class VoiceTests(unittest.TestCase):
             with self.assertRaises(ValueError): runtime.transcribe(data)
         for text in (None, '', 'a'*1501):
             with self.assertRaises(ValueError): runtime.speak(text)
+
+    def test_silence_requests_retry_without_loading_recognition_model(self):
+        import numpy as np
+        voice = VoiceRuntime()
+        with patch.object(voice, 'require_ready'), patch.object(voice,'warm_recognition') as load:
+            with patch('backend.voice_runtime.decode_recording', return_value=np.zeros(16000)):
+                result = voice.transcribe(b'silent')
+            self.assertTrue(result['retry'])
+            self.assertEqual(result['text'], '')
+            load.assert_not_called()
+
+    def test_preview_skips_busy_recognizer_and_never_truncates_final_audio(self):
+        import numpy as np
+        voice = VoiceRuntime()
+        calls = []
+        def recognize(samples, **kwargs):
+            calls.append((len(samples), kwargs['beam_size'], kwargs.get('temperature'), kwargs.get('max_new_tokens')))
+            return [], None
+        voice.stt = SimpleNamespace(transcribe=recognize)
+        with patch.object(voice, 'require_ready'), patch('backend.voice_runtime.decode_recording', return_value=np.ones(16000*9)):
+            with voice.recognition_lock:
+                self.assertTrue(voice.transcribe(b'preview', preview=True)['retry'])
+            voice.transcribe(b'preview', preview=True)
+            voice.transcribe(b'final')
+        self.assertEqual(calls, [(16000*6, 1, 0.0, 48), (16000*9, 3, None, None)])
 
     def test_decoder_resamples_and_bounds_duration(self):
         def wav(seconds):
@@ -55,7 +82,7 @@ class VoiceTests(unittest.TestCase):
         class Engine:
             def status(self): return {'ready': True}
             def speak(self, text): return b'RIFF'+text.encode()
-            def transcribe(self, data): return {'text': 'Test answer', 'retry': False}
+            def transcribe(self, data, *, preview=False): return {'text': 'Draft' if preview else 'Test answer', 'retry': False}
         with tempfile.TemporaryDirectory() as directory:
             server = ThreadingHTTPServer(('127.0.0.1', 0), handler_class(Store(Path(directory)/'test.db'), Engine()))
             worker = threading.Thread(target=server.serve_forever, daemon=True); worker.start()
@@ -69,6 +96,8 @@ class VoiceTests(unittest.TestCase):
                     self.assertEqual(response.read(), b'RIFFHello')
                 with request('/api/voice/transcribe', b'audio') as response:
                     self.assertEqual(json.load(response)['text'], 'Test answer')
+                with request('/api/voice/transcribe', b'audio', {'X-Cadence-Preview':'1'}) as response:
+                    self.assertEqual(json.load(response)['text'], 'Draft')
                 with self.assertRaises(urllib.error.HTTPError) as error:
                     request('/api/voice/transcribe', b'audio', {'Origin':'https://unrelated.example'})
                 self.assertEqual(error.exception.code,403)

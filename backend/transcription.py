@@ -139,8 +139,6 @@ def transcribe_audio(
             "text": text
         })
 
-        print(line)
-
     # Combine transcript lines
     transcript = "\n".join(transcript_lines)
 

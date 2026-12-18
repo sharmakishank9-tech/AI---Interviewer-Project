@@ -1,9 +1,28 @@
 import unittest
+from unittest.mock import patch
 from backend.live_interviewer import create_session
 from backend.quick_questions import quick_question
 
 
 class GuidedTests(unittest.TestCase):
+    def test_cooldown_uses_guided_prompts_then_allows_inference_again(self):
+        from backend.live_interviewer import voice_question
+        session=create_session(dict(role='Analyst',resume='Reviewed results.',
+                                    job_description='SQL, Excel and Python.',question_limit=16))
+        with patch('backend.live_interviewer.grounded_question',side_effect=TimeoutError()) as model:
+            with patch('backend.live_interviewer.time.time', return_value=100):
+                first = voice_question(session, 'I checked the totals.')
+            self.assertEqual(first['fallback_reason'],'unavailable')
+            session['messages'].extend([dict(role='user',content='I checked the totals.'),dict(role='assistant',**first)])
+            session['question_count']+=1
+            with patch('backend.live_interviewer.time.time',return_value=120):
+                second=voice_question(session,'I compared figures.')
+                self.assertEqual(second['fallback_reason'],'cooldown')
+                self.assertEqual(model.call_count,1)
+            with patch('backend.live_interviewer.time.time',return_value=191):
+                voice_question(session,'I compared figures.')
+                self.assertEqual(model.call_count,2)
+
     def test_model_wait_and_invalid_evidence_use_guided_recovery(self):
         from unittest.mock import patch
         from backend.live_interviewer import voice_question

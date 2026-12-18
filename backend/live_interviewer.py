@@ -4,27 +4,34 @@ import json
 import re
 import sqlite3
 import threading
+import time
 import urllib.request
 from contextlib import closing
+from copy import copy
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from uuid import uuid4
 from urllib.parse import urlsplit, parse_qs
-from backend.document_import import extract_document, MAX_UPLOAD
-from backend.grounding import question_plan, grounded_messages, validate_question, topics, topic_sources
+from backend.document_import import extract_document, LIMITS as DOCUMENT_LIMITS, MAX_UPLOAD
+from backend.grounding import question_plan, grounded_messages, validate_question, role_plan
+from backend.role_plan import excerpts, term_pattern, UNSAFE
+from backend.interview_memory import OBSERVER, select_focus, coverage
 from backend.voice_runtime import VoiceRuntime, MAX_AUDIO_BYTES
 from backend.reliable_turns import reliable_answer_events, TurnConflict
-from backend.quick_questions import quick_question
-from backend.interview_review import planned_probe, review
+from backend.quick_questions import quick_question, clarification
+from backend.interview_review import planned_probe, review, DECLINE
 
 ROOT = Path(__file__).resolve().parents[1]
 OLLAMA = "http://127.0.0.1:11434"
+MODEL_COOLDOWN_SECONDS = 90
+MODEL_SLOT = threading.BoundedSemaphore(1)
 
 
 def validate_config(data):
     result = {}
-    for key, limit in [("role", 120), ("experience", 100), ("job_description", 4000), ("resume", 8000), ("skills", 800), ("model", 100)]:
+    limits = {"role": 120, "experience": 100, **DOCUMENT_LIMITS, "skills": 800, "model": 100}
+    for key, limit in limits.items():
         value = data.get(key, "")
         if not isinstance(value, str) or len(value) > limit:
             raise ValueError(f"Invalid {key}")
@@ -44,26 +51,58 @@ def validate_config(data):
 class Store:
     def __init__(self, path):
         self.path = path
+        self.owner = ''
         path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(path)) as db, db:
-            db.execute("CREATE TABLE IF NOT EXISTS live_sessions (id TEXT PRIMARY KEY, created TEXT NOT NULL, data TEXT NOT NULL)")
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("""CREATE TABLE IF NOT EXISTS live_sessions
+                       (id TEXT PRIMARY KEY, created TEXT NOT NULL, data TEXT NOT NULL,
+                        owner TEXT NOT NULL DEFAULT '')""")
+            if 'owner' not in {r[1] for r in db.execute('PRAGMA table_info(live_sessions)')}:
+                db.execute("ALTER TABLE live_sessions ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
+            db.execute("CREATE INDEX IF NOT EXISTS owner_history ON live_sessions(owner, created DESC)")
+
+    def scoped(self, owner):
+        if not owner:
+            raise ValueError("Missing tester identity")
+        scoped = copy(self)
+        scoped.owner = owner
+        return scoped
 
     def put(self, session):
         with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("INSERT INTO live_sessions VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
-                       (session["id"], session["created"], json.dumps(session)))
+            cursor = db.execute("""INSERT INTO live_sessions (id,created,data,owner) VALUES (?, ?, ?, ?)
+                                ON CONFLICT(id) DO UPDATE SET data=excluded.data
+                                WHERE live_sessions.owner=excluded.owner""",
+                                (session["id"], session["created"], json.dumps(session), self.owner))
+            if not cursor.rowcount:
+                raise KeyError("Interview not found")
 
     def get(self, identifier):
         with closing(sqlite3.connect(self.path)) as db, db:
-            row = db.execute("SELECT data FROM live_sessions WHERE id=?", (identifier,)).fetchone()
+            row = db.execute("SELECT data FROM live_sessions WHERE id=? AND owner=?", (identifier, self.owner)).fetchone()
         if not row:
             raise KeyError("Interview not found")
         return json.loads(row[0])
 
     def list(self):
         with closing(sqlite3.connect(self.path)) as db, db:
-            rows = db.execute("SELECT data FROM live_sessions ORDER BY created DESC LIMIT 50").fetchall()
-        return [{k: s[k] for k in ("id", "created", "role", "status", "question_count")} for row in rows for s in [json.loads(row[0])]]
+            rows = db.execute("SELECT data FROM live_sessions WHERE owner=? ORDER BY created DESC LIMIT 50",
+                              (self.owner,)).fetchall()
+        return [dict(id=s['id'], created=s['created'], role=s['role'], status=s['status'],
+                     question_count=s['question_count'], version=s.get('version', 0))
+                for row in rows for s in [json.loads(row[0])]]
+
+    def delete(self, identifier, version):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT data FROM live_sessions WHERE id=? AND owner=?",
+                             (identifier, self.owner)).fetchone()
+            if not row:
+                raise KeyError("Interview not found")
+            if json.loads(row[0]).get('version', 0) != version:
+                raise TurnConflict("This interview changed. Reopen History before deleting it.")
+            db.execute("DELETE FROM live_sessions WHERE id=? AND owner=?", (identifier, self.owner))
 
 
 def create_session(data):
@@ -74,20 +113,33 @@ def create_session(data):
     if config["resume"]:
         session["question_plan"] = question_plan(config["question_limit"])
         session["messages"][0].update({"category": "technical", "kind": "grounded",
-            "content": "Which experience from your resume best demonstrates your skills for these job requirements?",
+            "content": "Which part of your background, if any, would help you get started in this role?",
             "sources": [{"id": "JD-1", "text": config["job_description"][:450]},
                         {"id": "RESUME-1", "text": config["resume"][:450]}]})
-        requirements = topics(config['job_description'])
+        requirements = session['role_plan'] = role_plan(session)
         if requirements:
-            topic = requirements[0]
+            item = requirements[0]
+            task = (item['verb'] or 'work on') + ' ' + item['term']
             opening = session['messages'][0]
-            opening['content'] = f'Which experience best prepares you to work on {topic} in this role?'
-            opening['sources'] = topic_sources(config['job_description'], topic)
+            opening['content'] = f'What part of your background would help you {task} in this role?'
+            opening['sources'] = excerpts(config['job_description'], item)
     return session
 
 
 def grounded_question(session, answer, timeout=180):
-    messages, sources, category = grounded_messages(session, answer)
+    focus = None
+    if session['question_plan'][session['question_count']] != 'hr':
+        clarify = clarification(session, answer)
+        if clarify:
+            return clarify
+        if (OBSERVER.search(answer) or DECLINE.search(answer) or UNSAFE.search(answer)
+                or session['messages'][-1].get('probe') or planned_probe(session, answer)
+                or UNSAFE.search(session['job_description'])):
+            return quick_question(session, answer)
+        focus = select_focus(session, role_plan(session), answer)
+        if not focus:
+            return quick_question(session, answer)
+    messages, sources, category = grounded_messages(session, answer, focus)
     if category == "hr":
         # Keep HR on job-related motivation/preferences. The small model drifted
         # back to technical questions despite an explicit HR instruction.
@@ -114,19 +166,40 @@ def grounded_question(session, answer, timeout=180):
         item = json.load(response)
     if not isinstance(item, dict) or not isinstance(item.get("message"), dict) or item.get("error") or item.get("done_reason") == "length":
         raise RuntimeError("Model could not finish a grounded question; retry your answer")
-    return validate_question(item.get("message", {}).get("content", ""), sources, category)
+    result = validate_question(item.get("message", {}).get("content", ""), sources, category)
+    required = {s['id'] for s in excerpts(session['job_description'], focus)}
+    if (not term_pattern(focus['term']).search(result['content']) or
+            not required.issubset(s['id'] for s in result['sources'])):
+        raise ValueError('Question does not address the selected job requirement')
+    if any(row['denied'] and term_pattern(row['term']).search(result['content'])
+           for row in coverage(session, role_plan(session), answer)):
+        raise ValueError('Question revisits a skill the candidate has already declined')
+    return result
 
 
 def voice_question(session, answer):
-    # Spend at most one model attempt on a live voice turn.
-    if planned_probe(session, answer) or session['messages'][-1].get('probe'):
+    # Never queue a live turn behind another local inference. A failed
+    # connection only affects this interview and survives a page reload.
+    if (planned_probe(session, answer) or session['messages'][-1].get('probe')
+            or session['question_plan'][session['question_count']] == 'hr'):
         return quick_question(session, answer)
-    if not session.get('_retry_repeated_question'):
+    recovery = {}
+    if session.get('_retry_repeated_question'):
+        recovery['fallback_reason'] = 'repetition'
+    elif any(m.get('model_retry_at', 0) > time.time() for m in session['messages']):
+        recovery['fallback_reason'] = 'cooldown'
+    elif not MODEL_SLOT.acquire(blocking=False):
+        recovery['fallback_reason'] = 'busy'
+    else:
         try:
             return grounded_question(session, answer, timeout=6)
-        except (OSError, ValueError, RuntimeError):
-            pass
-    return {**quick_question(session, answer), 'generation_method': 'guided_recovery'}
+        except OSError:
+            recovery.update(fallback_reason='unavailable', model_retry_at=time.time()+MODEL_COOLDOWN_SECONDS)
+        except (ValueError, RuntimeError):
+            recovery['fallback_reason'] = 'invalid_question'
+        finally:
+            MODEL_SLOT.release()
+    return {**quick_question(session, answer), 'generation_method':'guided_recovery', **recovery}
 
 
 def model_messages(session, answer):
@@ -241,7 +314,11 @@ def generate_answer_events(store, identifier, answer, provider=ollama_stream, gr
     yield {"type": "done", "session": session}
 
 
-def answer_events(store, identifier, answer, provider=ollama_stream, grounded_provider=grounded_question, **options):
+def answer_events(store, identifier, answer, provider=ollama_stream, grounded_provider=None, **options):
+    # Older HTTP clients may omit the question mode. Keep their live model
+    # attempts bounded while permitting longer offline evaluation runs.
+    if grounded_provider is None:
+        grounded_provider = voice_question if options.get('require_identity') else grounded_question
     yield from reliable_answer_events(store, identifier, answer, generate_answer_events, provider, grounded_provider, **options)
 
 
@@ -252,7 +329,8 @@ def report(session):
             question = session["messages"][index - 1]
             evidence.append({"question": question["content"], "answer": message["content"],
                              "category": question.get("category"), "kind": question.get("kind"),
-                             "probe": question.get("probe"), "method": question.get("generation_method"),
+                             "probe": question.get("probe"), "clarifies": question.get("clarifies"),
+                             "method": question.get("generation_method"),
                              "sources": question.get("sources", [])})
     return {"session_id": session["id"], "role": session["role"], "status": session["status"],
             "answered_questions": len(evidence), "evidence": evidence, "review": review(session, evidence),
@@ -263,19 +341,53 @@ def report(session):
 def handler_class(store, voice=None):
     active_sessions = set()
     generation_lock = threading.Lock()
+    document_slots = threading.BoundedSemaphore(2)
     voice = voice or VoiceRuntime()
 
     class Handler(BaseHTTPRequestHandler):
+        sessions = store
+        timeout = 30
+
+        def log_request(self, code='-', size='-'):
+            # Paths contain session IDs and document filenames.
+            self.log_message("%s %s", self.command, code)
+
+        def end_headers(self):
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Security-Policy", "default-src 'self'; media-src 'self' blob:; "
+                             "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+            super().end_headers()
+
+        def trusted_request(self, external=None):
+            allowed = {f"http://127.0.0.1:{self.server.server_port}", f"http://localhost:{self.server.server_port}"}
+            if external:
+                allowed.add(external)
+            hosts = {urlsplit(origin).netloc for origin in allowed}
+            origins = self.headers.get_all("Origin", [])
+            if (len(self.headers.get_all("Host", [])) != 1 or self.headers.get('Host') not in hosts
+                    or len(origins) > 1 or (origins and origins[0] not in allowed)
+                    or self.headers.get('Sec-Fetch-Site') == 'cross-site'):
+                self.json_response(403, {"error": "Untrusted request origin"})
+                return False
+            return True
+
+        def authorize(self):
+            return self.trusted_request()
+
         def json_response(self, status, value):
             body = json.dumps(value).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
 
         def do_GET(self):
+            if not self.authorize():
+                return
             path = self.path.split("?", 1)[0]
             try:
                 if path == "/":
@@ -293,41 +405,85 @@ def handler_class(store, voice=None):
                     self.end_headers()
                     self.wfile.write(body)
                 elif path == "/api/sessions":
-                    self.json_response(200, store.list())
+                    self.json_response(200, self.sessions.list())
                 elif path == "/api/voice/status":
                     self.json_response(200, voice.status())
-                elif path.startswith("/api/sessions/"):
+                elif re.fullmatch(r"/api/sessions/[\w-]+(?:/report)?", path):
                     parts = path.strip("/").split("/")
-                    session = store.get(parts[2])
+                    session = self.sessions.get(parts[2])
                     self.json_response(200, report(session) if len(parts) == 4 and parts[3] == "report" else session)
                 else:
                     self.json_response(404, {"error": "Not found"})
             except KeyError:
                 self.json_response(404, {"error": "Interview not found"})
 
+        def do_DELETE(self):
+            if not self.authorize():
+                return
+            match = re.fullmatch(r"/api/sessions/([\w-]+)", self.path)
+            version = re.fullmatch(r'"(\d{1,12})"', self.headers.get("If-Match", ""))
+            if not match:
+                return self.json_response(404, {"error":"Interview not found"})
+            if not version:
+                return self.json_response(428, {"error":"Reopen History to confirm the current version."})
+            identifier = match[1]
+            try:
+                with generation_lock:
+                    if identifier in active_sessions:
+                        raise TurnConflict("An answer is processing. Try again after it finishes.")
+                    self.sessions.delete(identifier, int(version[1]))
+                self.json_response(200, {"deleted": True})
+            except KeyError:
+                self.json_response(404, {"error":"Interview not found"})
+            except TurnConflict as error:
+                self.json_response(409, {"error":str(error)})
+            except sqlite3.Error:
+                self.json_response(503, {"error":"Storage is busy. Try again shortly."})
+
+        def read_body(self, length):
+            body = self.rfile.read(length)
+            if len(body) != length:
+                raise ValueError("Upload incomplete. Please try again.")
+            return body
+
         def do_POST(self):
-            origin = self.headers.get("Origin")
-            allowed = {f"http://127.0.0.1:{self.server.server_port}", f"http://localhost:{self.server.server_port}"}
-            if origin and origin not in allowed:
-                self.json_response(403, {"error": "Cross-origin requests are not allowed"})
+            if not self.authorize():
                 return
             try:
-                length = int(self.headers.get("Content-Length", "0"))
+                sizes = self.headers.get_all("Content-Length", [])
+                if len(sizes) != 1 or not re.fullmatch(r'[0-9]{1,10}', sizes[0]) or 'Transfer-Encoding' in self.headers:
+                    raise ValueError("Invalid request length")
+                length = int(sizes[0])
                 if self.path == "/api/voice/transcribe":
                     if not 1 <= length <= MAX_AUDIO_BYTES:
                         raise ValueError("Audio must contain 1 byte to 20 MB")
-                    self.json_response(200, voice.transcribe(self.rfile.read(length)))
+                    data = self.read_body(length)
+                    preview = self.headers.get("X-Cadence-Preview") == "1"
+                    result = voice.transcribe(data, preview=preview)
+                    try:
+                        self.json_response(200, result)
+                    except ConnectionError:
+                        # Next, a pause or Stop voice can cancel a draft in flight.
+                        self.close_connection = True
                     return
                 if urlsplit(self.path).path == "/api/documents/extract":
                     if length < 1 or length > MAX_UPLOAD:
                         raise ValueError("Document must be between 1 byte and 10 MB")
                     query = parse_qs(urlsplit(self.path).query)
-                    result = extract_document(self.rfile.read(length), query.get("filename", [""])[0], query.get("kind", [""])[0])
+                    if not document_slots.acquire(blocking=False):
+                        return self.json_response(503, {"error":"Document processing is busy. Try again shortly."})
+                    try:
+                        result = extract_document(self.read_body(length), query.get("filename", [""])[0],
+                                                  query.get("kind", [""])[0])
+                    finally:
+                        document_slots.release()
                     self.json_response(200, result)
                     return
-                if length < 1 or length > 100000:
+                # A JSON-escaped Unicode character may occupy up to 12 bytes.
+                max_body = 256_000 if self.path == "/api/sessions" else 100_000
+                if length < 1 or length > max_body:
                     raise ValueError("Invalid request length")
-                data = json.loads(self.rfile.read(length))
+                data = json.loads(self.read_body(length))
                 if not isinstance(data, dict):
                     raise ValueError("Expected a JSON object")
                 if self.path == "/api/voice/speak":
@@ -335,7 +491,6 @@ def handler_class(store, voice=None):
                     self.send_response(200)
                     self.send_header("Content-Type", "audio/wav")
                     self.send_header("Content-Length", str(len(body)))
-                    self.send_header("Cache-Control", "no-store")
                     self.end_headers()
                     self.wfile.write(body)
                     self.wfile.flush()
@@ -349,7 +504,7 @@ def handler_class(store, voice=None):
                     # actual answer still determines the question at submission.
                     if isinstance(data.get('prepare'), str) and isinstance(voice, VoiceRuntime):
                         try:
-                            current = store.get(data['prepare'])
+                            current = self.sessions.get(data['prepare'])
                             if (current.get('question_plan') and current['status'] == 'active'
                                     and current['messages'][-1]['content'] == data['text']
                                     and current['question_count'] < current['question_limit']):
@@ -361,7 +516,7 @@ def handler_class(store, voice=None):
                     if not isinstance(data.get("resume"), str) or not isinstance(data.get("job_description"), str) or not data["resume"].strip() or not data["job_description"].strip():
                         raise ValueError("Resume and job description are required for a new interview")
                     session = create_session(data)
-                    store.put(session)
+                    self.sessions.put(session)
                     self.json_response(201, session)
                     return
                 parts = self.path.strip("/").split("/")
@@ -378,18 +533,19 @@ def handler_class(store, voice=None):
                 try:
                     options = {}
                     mode = data.get('voice_mode')
+                    if mode not in (None, 'quick', 'model'):
+                        raise ValueError("Choose quick or model question mode")
                     if mode == 'quick':
                         options['grounded_provider'] = quick_question
                     elif mode == 'model':
                         options['grounded_provider'] = voice_question
                     if mode in ('quick','model'):
                         options['voice_mode'] = mode
-                    events = answer_events(store, parts[2], data.get("answer"), request_id=data.get("request_id"), expected_turn=data.get("turn_id"), expected_version=data.get("version"), require_identity=True, **options)
+                    events = answer_events(self.sessions, parts[2], data.get("answer"), request_id=data.get("request_id"), expected_turn=data.get("turn_id"), expected_version=data.get("version"), require_identity=True, **options)
                     # Validate and obtain the first event before committing response headers.
                     first = next(events)
                     self.send_response(200)
                     self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
-                    self.send_header("Cache-Control", "no-store")
                     self.end_headers()
                     try:
                         self.wfile.write((json.dumps(first) + "\n").encode())
@@ -399,8 +555,8 @@ def handler_class(store, voice=None):
                             self.wfile.flush()
                     except (BrokenPipeError, ConnectionResetError):
                         events.close()
-                    except Exception as error:
-                        self.wfile.write((json.dumps({"type": "error", "error": str(error)}) + "\n").encode())
+                    except Exception:
+                        self.wfile.write(b'{"type":"error","error":"Could not prepare the next question. Retry the saved answer."}\n')
                 finally:
                     with generation_lock:
                         active_sessions.discard(parts[2])
@@ -410,8 +566,8 @@ def handler_class(store, voice=None):
                 self.json_response(404, {"error": "Interview not found"})
             except (ValueError, json.JSONDecodeError) as error:
                 self.json_response(400, {"error": str(error)})
-            except Exception as error:
-                self.json_response(502, {"error": f"Request failed: {error}"})
+            except Exception:
+                self.json_response(502, {"error": "Local processing failed. Please retry."})
     return Handler
 
 

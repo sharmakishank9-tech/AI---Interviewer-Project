@@ -2,6 +2,10 @@
 import base64
 import hmac
 import json
+import math
+import re
+from http.cookies import SimpleCookie, CookieError
+from urllib.parse import urlsplit
 from pathlib import Path
 import secrets
 import time
@@ -22,41 +26,49 @@ def protected_handler(store, config_path=CONFIG):
     parent=handler_class(store)
     class Protected(parent):
         def end_headers(self):
-            self.send_header('Cache-Control','no-store')
-            self.send_header('X-Content-Type-Options','nosniff')
-            self.send_header('Referrer-Policy','no-referrer')
-            self.send_header('X-Frame-Options','DENY')
+            if getattr(self, 'new_cookie', None):
+                self.send_header('Set-Cookie', self.new_cookie)
             super().end_headers()
 
         def authorize(self):
-            try: config=json.loads(config_path.read_text(encoding='utf-8'))
-            except Exception:
+            try:
+                config = json.loads(config_path.read_text(encoding='utf-8'))
+                if not all(isinstance(config[k], str) and config[k] for k in ('username', 'password')):
+                    raise ValueError()
+                expires = float(config['expires'])
+                origin = config.get('origin') or ''
+                url = urlsplit(origin)
+                if (not math.isfinite(expires) or (origin and
+                        (not url.hostname or url.username or origin != 'https://' + url.netloc))):
+                    raise ValueError()
+            except (KeyError, TypeError, ValueError, OSError, AttributeError, OverflowError):
                 self.json_response(503,{'error':'Tester access is not configured'});return False
-            if time.time()>=config['expires']:
+            if time.time()>=expires:
                 self.json_response(403,{'error':'This test link has expired'});return False
-            expected='Basic '+base64.b64encode((config['username']+':'+config['password']).encode()).decode()
-            if not hmac.compare_digest(self.headers.get('Authorization',''),expected):
+            expected=b'Basic '+base64.b64encode((config['username']+':'+config['password']).encode())
+            if not hmac.compare_digest(self.headers.get('Authorization','').encode(),expected):
                 self.send_response(401)
                 self.send_header('WWW-Authenticate','Basic realm="Private interviewer test"')
                 self.send_header('Content-Length','0');self.end_headers();return False
-            allowed={f'http://127.0.0.1:{self.server.server_port}',f'http://localhost:{self.server.server_port}'}
-            if config.get('origin'): allowed.add(config['origin'])
-            origin=self.headers.get('Origin')
-            if origin and origin not in allowed:
-                self.json_response(403,{'error':'Untrusted request origin'});return False
-            if self.headers.get('Sec-Fetch-Site')=='cross-site':
-                self.json_response(403,{'error':'Cross-site requests are disabled'});return False
-            # The outer boundary has validated the external origin. Adapt it for
-            # the unchanged localhost-only inner handler.
-            if origin:
-                self.headers.replace_header('Origin',f'http://127.0.0.1:{self.server.server_port}')
+            if not self.trusted_request(origin):
+                return False
+            # Login grants access to the pilot. Each browser gets its own
+            # history within that login. Never send the DB owner key to it.
+            name = '__Host-cadence' if origin else 'cadence_tester'
+            cookies = SimpleCookie()
+            try:
+                cookies.load(self.headers.get('Cookie', ''))
+            except CookieError:
+                cookies.clear()
+            token = cookies[name].value if name in cookies else ''
+            if not re.fullmatch('[a-f0-9]{64}', token):
+                token = secrets.token_hex(32)
+                self.new_cookie = (f'{name}={token}; Path=/; HttpOnly; SameSite=Strict; '
+                                   f'Max-Age={max(1, int(expires-time.time()))}' +
+                                   ('; Secure' if origin else ''))
+            owner = hmac.digest(config['password'].encode(), token.encode(), 'sha256').hex()
+            self.sessions = store.scoped(owner)
             return True
-
-        def do_GET(self):
-            if self.authorize(): super().do_GET()
-
-        def do_POST(self):
-            if self.authorize(): super().do_POST()
 
     return Protected
 

@@ -2,7 +2,8 @@
 import re
 
 from backend.interview_controller import choose_action
-from backend.grounding import PATTERNS, topics, CATEGORIES
+from backend.grounding import role_plan, CATEGORIES
+from backend.interview_memory import coverage, conflicts
 
 DECLINE = re.compile(
     r"\b(?:never|no experience|not sure|don't know|do not know|can't recall|"
@@ -53,17 +54,7 @@ def planned_probe(session, answer):
 
 def review(session, evidence):
     """Index explicit mentions and original quotes, without inferring skills."""
-    requirements = topics(session.get('job_description', ''))
-    coverage = []
-    for term in requirements:
-        pattern = PATTERNS[term]
-        asked, mentioned = [], []
-        for index, row in enumerate(evidence, 1):
-            if pattern.search(row['question']):
-                asked.append(index)
-            if pattern.search(row['answer']):
-                mentioned.append(index)
-        coverage.append(dict(term=term, asked=asked, mentioned=mentioned))
+    requirements = role_plan(session)
 
     sections = []
     for category in CATEGORIES:
@@ -81,5 +72,8 @@ def review(session, evidence):
         if detail:
             practice = {'question_number': n, 'prompt': PROBES[detail]}
             break
-    return {'sections': sections, 'topics': coverage, 'practice': practice,
+    return {'sections': sections, 'topics': coverage(session, requirements), 'practice': practice,
+            'clarifications': conflicts(session, requirements),
+            'evidence_types': {'JD': 'Job requirement', 'RESUME': 'Unverified resume claim',
+                               'ANSWER': 'Candidate self-report', 'Q': 'Earlier self-report'},
             'follow_ups': [i for i, row in enumerate(evidence, 1) if row.get('probe')]}

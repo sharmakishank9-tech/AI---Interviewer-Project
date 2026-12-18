@@ -54,6 +54,7 @@ class ReliableTurnsTests(unittest.TestCase):
         result=self.send(duplicate)[-1]['session']
         self.assertEqual(len(calls),2)
         self.assertEqual(result['messages'][-1]['generation_method'],'standard_repetition_fallback')
+        self.assertEqual(result['messages'][-1]['sources'][0]['text'], self.session['job_description'])
         self.assertNotEqual(result['messages'][0]['content'],result['messages'][-1]['content'])
 
     def test_compare_and_swap_rejects_stale_worker(self):

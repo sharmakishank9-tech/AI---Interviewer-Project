@@ -1,8 +1,8 @@
 ﻿const el = id => document.getElementById(id);
 let session = null, busy = false, voice = null, studio = false, openedAt = 0, micTest = null;
 const docs = {
-  resume: {prefix:'resume', kind:'resume', label:'Candidate résumé', limit:8000},
-  description: {prefix:'jd', kind:'job_description', label:'Job description', limit:4000}
+  resume: {prefix:'resume', kind:'resume', label:'Candidate résumé'},
+  description: {prefix:'jd', kind:'job_description', label:'Job description'}
 };
 
 function controls() {
@@ -10,6 +10,7 @@ function controls() {
   for (const id of ['resume-file','jd-file','start','load','history','sessions','new','another','edit-resume','edit-description']) {
     el(id).disabled = locked;
   }
+  el('delete-interview').disabled = el('load').disabled = locked || !el('history').value;
   el('send').disabled = busy || (voice?.active && voice.stage !== 'review') || session?.status !== 'active';
   el('answer').disabled = el('send').disabled || !!session?.pending_turn;
   el('send').textContent = session?.pending_turn ? 'Retry saved answer' : 'Send answer';
@@ -38,6 +39,7 @@ function render() {
     if (m.category) {
       const note = document.createElement('small');
       const method = m.probe ? 'Follow-up · ' + m.probe : m.kind === 'hypothetical' ? 'Hypothetical scenario' :
+        m.fallback_reason === 'cooldown' ? 'Guided fallback · model temporarily paused' :
         m.generation_method === 'guided_recovery' ? 'Guided fallback' : m.sources?.length ? 'Source excerpts available' : 'Standard question';
       note.textContent = m.category.toUpperCase() + ' · ' + method;
       content.parentElement.append(note);
@@ -49,7 +51,9 @@ function render() {
       details.append(summary);
       for (const source of m.sources) {
         const p = document.createElement('p');
-        p.textContent = source.id + ': ' + source.text;
+        const meaning = source.id.startsWith('JD-') ? 'Job description' :
+          source.id.startsWith('RESUME-') ? 'Résumé claim' : 'Candidate answer';
+        p.textContent = meaning + ' · ' + source.id + ' — ' + source.text;
         details.append(p);
       }
       content.parentElement.append(details);
@@ -66,8 +70,12 @@ function render() {
   el('messages').scrollTop = el('messages').scrollHeight;
 }
 
+function requestDeadline(ms) {
+  return typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined;
+}
+
 async function api(url, options) {
-  const response = await fetch(url, options);
+  const response = await fetch(url, {signal:requestDeadline(30000), ...options});
   const data = await response.json();
   if (!response.ok) throw Error(data.error || 'Request failed');
   return data;
@@ -116,7 +124,9 @@ async function showHistory() {
   try {
     const rows = await api('/api/sessions');
     for (const row of rows) {
-      select.add(new Option(row.role + ' · ' + row.status + ' · ' + new Date(row.created).toLocaleString(), row.id));
+      const option = new Option(row.role + ' · ' + row.status + ' · ' + new Date(row.created).toLocaleString(), row.id);
+      option.dataset.version = row.version;
+      select.add(option);
     }
     el('history-status').textContent = rows.length ? '' : 'No saved interviews yet.';
   } catch (error) {
@@ -126,6 +136,36 @@ async function showHistory() {
     controls();
   }
 }
+
+async function deleteInterview() {
+  const select = el('history'), option = select.selectedOptions[0];
+  if (busy || voice.active || !option) return;
+  const id = option.value;
+  if (!window.confirm('Delete “' + option.text + '”?\n\nThis removes the saved résumé, job description and answers from Cadence. Exported copies stay on your device. This cannot be undone.')) return;
+  busy = true;
+  controls();
+  try {
+    await api('/api/sessions/' + encodeURIComponent(id), {
+      method:'DELETE', headers:{'If-Match':'"' + option.dataset.version + '"'}
+    });
+    option.remove();
+    for (let i = 1; i <= 20; i++) forgetRequest('turnRequest:' + id + ':' + i);
+    if (session?.id === id) {
+      busy = false;
+      resetStudio();
+    }
+    el('history-status').textContent = select.value ? 'Interview deleted.' : 'No saved interviews left.';
+  } catch (error) {
+    el('history-status').textContent = error.message;
+  } finally {
+    busy = false;
+    controls();
+  }
+}
+
+const documentLimit = 10_000;
+// Match Python's character count, including characters outside the BMP.
+const documentLength = text => Array.from(text).length;
 
 function updateDocument(target) {
   const doc = docs[target];
@@ -150,8 +190,9 @@ function editDocument(target, imported) {
     imported?.warnings?.join(' ') || 'Check the text before saving. Scanned PDFs need OCR.';
   el('save-doc').hidden = !!session;
   field.oninput = () => {
-    const over = field.value.length > doc.limit;
-    el('count').textContent = field.value.length + ' / ' + doc.limit + (over ? ' · Shorten the text to save' : ' characters');
+    const length = documentLength(field.value);
+    const over = length > documentLimit;
+    el('count').textContent = length.toLocaleString('en-US') + ' / ' + documentLimit.toLocaleString('en-US') + (over ? ' · Shorten the text to save' : ' characters');
     el('save-doc').disabled = over;
   };
   field.oninput();
@@ -199,7 +240,7 @@ el('setup').onsubmit = async event => {
   event.preventDefault();
   if (busy || session || micTest) return;
   for (const [id, doc] of Object.entries(docs)) {
-    if (!el(id).value.trim() || el(id).value.length > doc.limit) {
+    if (!el(id).value.trim() || documentLength(el(id).value) > documentLimit) {
       el('setup-error').textContent = 'Add or review the ' + doc.label.toLowerCase() + ' to continue.';
       el('edit-' + id).focus();
       return;
@@ -249,16 +290,35 @@ async function showReview() {
         add('strong', name + ' · ' + item.count + (item.count === 1 ? ' answer' : ' answers') + ' · Q' + item.question_number);
         add('blockquote', item.quote);
       }
+      if (review.clarifications?.length) {
+        add('h3', 'Details to clarify');
+        add('p', 'These statements may refer to different work. Check the context with the candidate.');
+        for (const flag of review.clarifications) {
+          add('strong', (flag.term || 'Personal responsibilities') + ' · ' +
+            (flag.source === 'RESUME' ? 'Résumé claim' : flag.source));
+          add('blockquote', flag.quote);
+          add('strong', 'Candidate answer · Q' + flag.answer_number);
+          add('blockquote', flag.answer_quote);
+          if (flag.response) {
+            add('strong', 'Clarification · Q' + flag.asked);
+            add('blockquote', flag.response);
+          } else {
+            add('p', 'Open for human follow-up');
+          }
+        }
+      }
       if (review.topics.length) {
         add('h3', 'Job description topics');
-        add('p', 'Question numbers show where each term appeared. A mention alone does not demonstrate proficiency.');
+        const asked = review.topics.filter(item => item.asked.length).length;
+        add('p', asked + ' of ' + review.topics.length + ' extracted topics appeared in questions. A mention alone does not demonstrate proficiency.');
         const table = add('table', '');
         const heading = add('tr', '', table);
         for (const title of ['Topic', 'In questions', 'In answers']) add('th', title, heading);
         for (const item of review.topics) {
           const row = add('tr', '', table);
           add('th', item.term, row);
-          for (const list of [item.asked, item.mentioned]) add('td', list.map(n => 'Q'+n).join(', ') || '—', row);
+          add('td', item.asked.map(n => 'Q'+n).join(', ') || '—', row);
+          add('td', item.mentioned.map(n => 'Q'+n + (item.denied?.includes(n) ? ' (no experience reported)' : '')).join(', ') || '—', row);
         }
       }
       if (review.practice) {
@@ -277,24 +337,40 @@ async function showReview() {
   }
 }
 
+// Storage can be disabled by the browser. Saved server-side turns still
+// provide the request ID after reload, and drafts can retry in the same tab.
+const requestIds = new Map();
+function requestFor(key) {
+  if (session.pending_turn) return session.pending_turn.request_id;
+  let id = requestIds.get(key);
+  try { id ||= localStorage.getItem(key); } catch {}
+  id ||= crypto.randomUUID();
+  requestIds.set(key, id);
+  try { localStorage.setItem(key, id); } catch {}
+  return id;
+}
+function forgetRequest(key) {
+  requestIds.delete(key);
+  try { localStorage.removeItem(key); } catch {}
+}
+
 async function submitAnswer(answer,voiceMode){
  answer=answer.trim();if(!answer||busy)return false;
  if(answer.length>3000){el('status').textContent='Please shorten your answer to 3,000 characters.';return false;}
  const previousMessageCount=session.messages.length;
  const key=`turnRequest:${session.id}:${session.question_count}`;
- const requestId=session.pending_turn?.request_id||localStorage.getItem(key)||crypto.randomUUID();
- localStorage.setItem(key,requestId);
+ const requestId=requestFor(key);
  const payload={answer,request_id:requestId,turn_id:session.question_count,version:session.version||0,voice_mode:voiceMode};
  busy=true;controls();bubble('user',answer);const response=bubble('assistant','');
  el('status').textContent='Checking sources and preparing the next question...';let completed=false;
  try{
-  const r=await fetch(`/api/sessions/${session.id}/answer`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const r=await fetch(`/api/sessions/${session.id}/answer`,{method:'POST',signal:requestDeadline(45000),headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
   if(!r.ok)throw Error((await r.json()).error);
   const reader=r.body.getReader(),decoder=new TextDecoder();let buffer='';
   function consume(line){if(!line.trim())return;const item=JSON.parse(line);if(item.type==='accepted'){session=item.session;el('status').textContent='Answer saved. Preparing the next question...';}else if(item.type==='delta')response.textContent+=item.text;else if(item.type==='done'){session=item.session;completed=true;}else if(item.type==='error')throw Error(item.error);}
   while(true){const {value,done}=await reader.read();buffer+=decoder.decode(value,{stream:!done});let index;while((index=buffer.indexOf('\n'))>=0){consume(buffer.slice(0,index));buffer=buffer.slice(index+1);}if(done){consume(buffer);break;}}
   if(!completed)throw Error('The response ended early. Please retry.');
-  localStorage.removeItem(key);el('answer').value='';render();
+  forgetRequest(key);el('answer').value='';render();
   return true;
  }catch(error){
   try{
@@ -302,7 +378,7 @@ async function submitAnswer(answer,voiceMode){
    const advanced = session.messages.length > previousMessageCount;
    const otherPending = session.pending_turn && session.pending_turn.answer !== answer;
    if(advanced || otherPending){
-    localStorage.removeItem(key);
+    forgetRequest(key);
     if(!session.pending_turn) el('answer').value='';
     if(advanced && session.messages[previousMessageCount]?.role==='user' && session.messages[previousMessageCount]?.content===answer) {
       if(session.pending_turn && voice.active) voice.stop('Voice paused. Another answer is already saved.');
@@ -314,7 +390,7 @@ async function submitAnswer(answer,voiceMode){
     el('status').textContent='Another tab answered that question. Your unsent draft is kept separately below.';
     return false;
    }
-  }catch{}
+  }catch{render();}
   el('status').textContent=`${error.message} Your answer transcript is retained.`;return false;
  }finally{busy=false;controls();}
 }
@@ -362,7 +438,7 @@ function syncStudio() {
   el('load').disabled ||= !el('history').value;
   el('text-fallback').hidden = !active || (voice.active && phase !== 'review');
   if (phase === 'permission') el('text-fallback').open = false;
-  el('voice-actions').hidden = !active && !voice.active;
+  el('voice-actions').hidden = !active || (voice.active && phase !== 'review');
   el('mic-box').hidden = phase !== 'listening' && !micTest;
   icon(el('mic-state'), 'mic', phase === 'listening' ? 'Mic on' : 'Mic off');
   icon(el('setup-heading'), 'sliders', session ? 'Interview overview' : 'Interview setup');
@@ -387,7 +463,7 @@ function syncStudio() {
   el('progress').max = session.question_limit;
   el('progress').value = session.question_count;
   el('session-settings').textContent = el('voice-mode').selectedOptions[0].text + ' · ' +
-    (Number(el('voice-pause').value) ? Number(el('voice-pause').value) / 1000 + ' s pause' : 'Manual submission');
+    (el('voice-pause').value === 'relaxed' ? 'Extra thinking time' : 'Automatic turn-taking');
   for (const [id, doc] of Object.entries(docs)) el('view-' + id).disabled = !session[doc.kind];
   if (previous !== phase && phase === 'review') el('reply').scrollIntoView({block:'nearest'});
 }
@@ -434,6 +510,8 @@ function initStudio() {
   el('more').onclick = () => el('limit').stepUp();
   el('new').onclick = el('another').onclick = resetStudio;
   el('sessions').onclick = showHistory;
+  el('delete-interview').onclick = deleteInterview;
+  el('history').onchange = controls;
   el('review-interview').onclick = showReview;
   el('load').onclick = () => loadSession(el('history').value);
   for (const [id, doc] of Object.entries(docs)) {
@@ -475,7 +553,7 @@ const paths = {
   keyboard:'M2 5h20v14H2z M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8',
   play:'M6 4v16l14-8z', file:'M5 3h9l5 5v13H5zM14 3v6h5M8 13h8m-8 4h5',
   clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',
-  pause:'M8 5v14M16 5v14', check:'M4 12l5 5L20 6', skip:'M4 5v14l12-7z M20 5v14',
+  check:'M4 12l5 5L20 6',
   chat:'M4 3h16q2 0 2 2v11q0 2-2 2H9l-6 4V5q0-2 1-2z M8 9h9m-9 4h6',
   download:'M12 3v12m-5-5 5 5 5-5 M3 16v3q0 2 2 2h14q2 0 2-2v-3',
   text:'M4 5h16M4 10h12M4 15h16M4 20h8',
@@ -504,11 +582,13 @@ function initDisplay() {
     el('theme').title = dark ? 'Use light theme' : 'Use dark theme';
     icon(el('theme'), dark ? 'sun' : 'moon');
   }
-  setTheme(localStorage.getItem('cadenceTheme') === 'dark');
+  let savedTheme;
+  try { savedTheme = localStorage.getItem('cadenceTheme'); } catch {}
+  setTheme(savedTheme === 'dark');
   el('theme').onclick = () => {
     const dark = !document.documentElement.classList.contains('dark');
     setTheme(dark);
-    localStorage.setItem('cadenceTheme', dark ? 'dark' : 'light');
+    try { localStorage.setItem('cadenceTheme', dark ? 'dark' : 'light'); } catch {}
   };
 
   function focusView(on) {
