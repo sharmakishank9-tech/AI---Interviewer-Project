@@ -1,6 +1,8 @@
-# Company AI Interviewer
+# Cadence AI Interviewer
 
-Local interviews grounded in a candidate resume, job role, job description, and live answers.
+Local voice and text practice interviews based on a résumé, job description, role and live answers.
+
+[Management report and pilot proposal (PDF)](output/Cadence_Management_Report.pdf)
 
 ## Start
 
@@ -11,9 +13,11 @@ python -m venv .app-venv
 .\.app-venv\Scripts\python.exe -m pip install -r backend/requirements-live.txt
 ```
 
-Run Ollama with `phi3:mini` installed, then double-click `start.bat` or run `.\.app-venv\Scripts\python.exe -m backend.live_interviewer`.
+Double-click `start.bat` or run `.\.app-venv\Scripts\python.exe -m backend.live_interviewer`.
 
-Open http://127.0.0.1:8001. Upload the resume and JD as PDF, Word (`.docx`), or UTF-8 text (`.txt`), or paste their text. Review and edit the extracted text, choose the role and 4–20 questions, and start. Each upload is limited to 10 MB. PDFs may contain at most 50 pages. The résumé and job description each accept up to 10,000 characters. Longer imports remain visible in full and must be shortened before starting. Stop with Ctrl+C.
+Open http://127.0.0.1:8001. Guided questions run without Ollama. For **Generate with interview model**, run Ollama with `phi3:mini` installed.
+
+Upload the resume and JD as PDF, Word (`.docx`), or UTF-8 text (`.txt`), or paste their text. Review and edit the extracted text, choose the role and 4–20 questions, and start. Each upload is limited to 10 MB. PDFs may contain at most 50 pages. The résumé and job description each accept up to 10,000 characters. Longer imports remain visible in full and must be shortened before starting. Stop with Ctrl+C.
 
 Extraction runs locally. Original uploaded files are not saved; the reviewed text is saved with the interview. Scanned PDFs need OCR before upload. Password-protected PDFs need an unlocked copy, and older Word `.doc` files must be saved as `.docx` or PDF. Review extraction carefully, especially columns and complex layouts.
 
@@ -28,6 +32,8 @@ Install the optional speech packages and download the models once:
 ```
 
 Restart the app and use **Save text** after reviewing each document. Select **Voice**, click **Start interview**, and allow microphone access. For a keyboard interview, select **Text** instead. The interviewer speaks the current question in voice mode, listens to your English answer, transcribes it locally, and speaks the next question.
+
+The avatar follows the interview state. During playback, the interviewer’s audio controls the mouth animation. It signals listening and processing without a camera. The browser’s reduced motion setting disables continuous animation.
 
 Open **History** to resume a saved interview. Refreshing the interview URL also restores the session. Click **Start voice** to resume speaking. The timer shows time since opening the session in this tab. **New** returns to a blank setup and leaves saved interviews available in History.
 
@@ -58,28 +64,29 @@ Quick mode prepares one likely question during playback and reuses its audio onl
 - When a résumé or earlier answer suggests ownership or tool use and a later answer indicates observation or no experience, Cadence can ask a neutral clarification once. The review preserves both excerpts, including cases with no suitable follow-up slot. Check the context before drawing conclusions.
 - See the [104-role generalization benchmark](docs/GENERALIZATION.md) for the local test commands, examples and limitations.
 - Say “Please repeat the question” to hear it again without using a question slot. After two replays, the interviewer waits for manual input. In Settings, enable **Review each transcript before sending** to check names, technical terms and numbers before submission.
-- Open **Interview review** after completion for answer excerpts, guided follow-ups, literal JD term matches and a practice prompt when available. The JSON export includes the same review. Mentions alone do not establish competence. See the [interview audit](docs/INTERVIEW_AUDIT_2026-12-15.md) for tests and limitations.
+- Open **Interview review** after completion for answer excerpts, guided follow-ups, literal JD term matches and a practice prompt when available. The JSON export includes the same review. Mentions alone do not establish competence.
 - Questions use selected excerpts from the supplied documents and live answers. Source excerpts appear beneath each question and in the exported review record.
 - Scenarios are labeled hypothetical. Resume statements are candidate claims, not independently verified facts.
 - Generated question records are validated before display. Invalid source IDs, missing JD references, unlabeled scenarios, and malformed questions are rejected without consuming a turn. The candidate can retry.
 - Source validation does **not** guarantee semantic correctness or eliminate hallucinations. Human review remains necessary. No live web retrieval is connected, and the model is instructed not to claim current facts or web verification.
 - New sessions require resume, role and JD. Saved older sessions remain readable and use their original conversation flow.
 
-The app uses local Ollama, not the experimental video-trained adapter. Model inference uses Ollama's [JSON chat output](https://docs.ollama.com/api/chat). Questions are displayed after record validation rather than streaming unvalidated model tokens. Local CPU generation may take tens of seconds.
+Optional model generation uses local Ollama. The experimental video adapter is separate. Model inference uses Ollama's [JSON chat output](https://docs.ollama.com/api/chat). Questions are displayed after record validation rather than streaming unvalidated model tokens. Local CPU generation may take tens of seconds.
 
 ## Project layout
 
 | Folder | Purpose |
 | --- | --- |
-| `backend/` | Local interview server, grounding logic, and original recording analyzer |
-| `frontend/` | Interview UI with separate HTML, CSS and JavaScript; original analyzer UI |
+| `backend/` | Interview server, document import, question selection, voice and storage |
+| `frontend/` | Interview UI, avatar rendering and browser audio controls |
 | `tests/` | Unit tests for interviews, grounding and dataset preparation |
-| `scripts/` | Live smoke checks and synthetic behavioral evaluations |
+| `scripts/` | Live smoke checks and reproducible benchmarks |
 | `training/` | Video inspection, transcription, review and supervised training tools |
-| `docs/` | Evaluation findings, goal audit and cleanup record |
+| `docs/` | [Voice behaviour](docs/HANDS_FREE_VOICE.md), [role tests](docs/GENERALIZATION.md) and [model comparison](docs/FULL_STACK_MODEL_REVIEW.md) |
+| `output/` | Management report for presentation |
 | `voice/` | Speech model setup, compatibility adapter, and synthesis checks |
 | `uploads/`, `audio/`, `transcripts/` | Private original recordings and derived media |
-| `database/`, `reports/` | Local saved sessions and evaluation outputs |
+| `database/`, `reports/` | Private sessions, local tester configuration and test outputs |
 | `.training-venv/` | Working isolated training environment |
 | `.app-venv/` | Local interview app environment, including PDF extraction |
 
@@ -97,10 +104,10 @@ node --test tests/voice_frontend.test.cjs
 .\.app-venv\Scripts\python.exe -m scripts.check_voice_loop
 ```
 
-The live smoke check requires the server and Ollama, creates synthetic Python developer and accountant sessions, and checks all four categories, saved answers, source references and completion. It writes `reports/grounded_live_smoke.json`. Historical `evaluate_live_interviewer` and `evaluate_followups` scripts exercise the older flow without resume context; they are retained for regression comparisons, not evidence for the new grounded flow.
+The live smoke check requires the server and Ollama, creates synthetic Python developer and accountant sessions, and checks all four categories, saved answers, source references and completion. It writes `reports/grounded_live_smoke.json`.
 
 The full test suite requires the voice packages as well as the app packages. Frontend voice lifecycle tests simulate devices; they do not prove microphone/browser audio behavior. The voice smoke check creates a clearly labeled synthetic interview and writes `reports/voice_loop_smoke.json` plus synthetic speech WAVs under `voice/output/`. The Kokoro adapter corrects the pinned 0.4.7 wrapper's integer speed tensor when the downloaded ONNX export declares float speed. Browser recordings are decoded with a bounded PyAV resampler because newer PyAV removed an argument used by faster-whisper's built-in decoder.
 
 ## Video experiment
 
-Seven questions visible in a recording were used in a completed 135M-model LoRA experiment. Training loss improved, but held-out transcript probes did not demonstrate useful adaptive follow-ups. No speaker labels were verified, and full spoken-dialogue training remains blocked on source review. See [training instructions](training/README.md), [goal audit](docs/GOAL_AUDIT.md), and [historical behavioral evaluations](docs/EVALUATION.md).
+Seven questions visible in a recording were used in a completed 135M-model LoRA experiment. Training loss improved, but held-out transcript probes did not demonstrate useful adaptive follow-ups. No speaker labels were verified, and full spoken-dialogue training remains blocked on source review. See [training instructions](training/README.md).

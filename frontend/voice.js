@@ -37,6 +37,21 @@ function soundsUnfinished(text) {
   return /(?:\b(?:and|but|or|because|so|then|when|if|for example|such as|first of all|which|to|the|with|um+|uh+)|[,-]|…|\.{3})[.!?\s]*$/i.test(text);
 }
 
+// One value per 25 ms of synthesized interviewer speech. The microphone
+// never feeds the avatar mouth, and playback does not wait for animation.
+function playbackEnvelope(buffer) {
+  const samples = buffer.getChannelData(0);
+  const step = Math.max(1, Math.round(buffer.sampleRate / 40));
+  const levels = new Float32Array(Math.ceil(samples.length / step));
+  for (let i = 0; i < levels.length; i++) {
+    const start = step * i, end = Math.min(start + step, samples.length);
+    let sum = 0;
+    for (let j = start; j < end; j++) sum += Math.abs(samples[j]);
+    levels[i] = Math.min(1, 5 * (sum / (end - start)) ** .68);
+  }
+  return levels;
+}
+
 class InterviewVoice {
   constructor({getSession, submitAnswer, onChange, onTranscript}) {
     Object.assign(this, {getSession, submitAnswer, onChange, onTranscript});
@@ -113,6 +128,21 @@ class InterviewVoice {
       if (this.request === controller) this.request = null;
     }
   }
+  async prepareExpression(blob, url) {
+    if (!this.context?.decodeAudioData) return;
+    try {
+      const buffer = await this.context.decodeAudioData(await blob.arrayBuffer());
+      if (this.audioUrl === url) this.levels = playbackEnvelope(buffer);
+    } catch {
+      // Some devices can play a file even when Web Audio cannot decode it.
+    }
+  }
+  speechLevel() {
+    if (this.stage !== 'speaking' || this.audio.paused || this.audio.ended) return 0;
+    const t = this.audio.currentTime || 0;
+    if (!this.levels) return .34 + .23 * Math.sin(t * 24);
+    return this.levels[Math.floor(t * 40)] || 0;
+  }
   async speak(text, epoch) {
     if (!this.current(epoch)) return;
     this.stage = 'preparing'; this.update('Preparing the interviewer voice...');
@@ -124,6 +154,7 @@ class InterviewVoice {
       }, 'blob', 30000);
       if (!this.current(epoch)) return;
       this.releaseAudio(); this.audioUrl = URL.createObjectURL(blob); this.audio.src = this.audioUrl;
+      this.prepareExpression(blob, this.audioUrl);
       this.audio.onended = () => {
         if (!this.current(epoch)) return;
         this.releaseAudio();
@@ -486,6 +517,7 @@ class InterviewVoice {
     } catch (error) { if (this.current(epoch)) this.review('Unable to continue. Retry your answer below.'); }
   }
   releaseAudio() {
+    this.levels = null;
     this.audio.onended = null; this.audio.onerror = null; this.audio.pause();
     this.audio.removeAttribute('src');
     if (this.audioUrl) URL.revokeObjectURL(this.audioUrl);

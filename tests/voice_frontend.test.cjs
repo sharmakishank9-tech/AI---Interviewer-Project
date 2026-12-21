@@ -38,6 +38,52 @@ function harness() {
 }
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
+test('avatar samples interviewer audio and closes its mouth on silence, pause or listening', async()=>{
+  const {voice}=harness();
+  await voice.start();
+  const samples=new Float32Array(1200);
+  samples.fill(.12,600);
+  voice.context.decodeAudioData=async()=>({sampleRate:24000,getChannelData:()=>samples});
+  await voice.prepareExpression(new Blob(['wave']),voice.audioUrl);
+  voice.audio.paused=false;
+  voice.audio.currentTime=.012;
+  assert.equal(voice.speechLevel(),0);
+  voice.audio.currentTime=.031;
+  assert.ok(voice.speechLevel()>.4);
+  voice.audio.paused=true;
+  assert.equal(voice.speechLevel(),0);
+  voice.audio.onended();
+  assert.equal(voice.levels,null);
+  assert.equal(voice.speechLevel(),0);
+  voice.stop();
+});
+
+test('a late decode after Stop voice cannot revive an old expression',async()=>{
+  const {voice}=harness();
+  await voice.start();
+  let resolve;
+  voice.context.decodeAudioData=()=>new Promise(done=>resolve=done);
+  const pending=voice.prepareExpression(new Blob(['wave']),voice.audioUrl);
+  await flush();
+  voice.stop();
+  resolve({sampleRate:24000,getChannelData:()=>new Float32Array(600).fill(.1)});
+  await pending;
+  assert.equal(voice.levels,null);
+  assert.equal(voice.speechLevel(),0);
+});
+
+test('animation decode failure leaves the current question and microphone sequence intact',async()=>{
+  const {voice,track}=harness();
+  await voice.start();
+  voice.context.decodeAudioData=async()=>{throw Error('Unsupported audio');};
+  await voice.prepareExpression(new Blob(['wave']),voice.audioUrl);
+  assert.equal(voice.stage,'speaking');
+  assert.equal(track.enabled,false);
+  voice.audio.onended();
+  assert.equal(track.enabled,true);
+  voice.stop();
+});
+
 async function frames(state, count, level=0) {
   for (let i=0;i<count && state.tick;i++) {
     state.now += 100;

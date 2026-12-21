@@ -177,6 +177,14 @@ function updateDocument(target) {
     target === 'resume' ? 'Upload résumé' : 'Upload job description';
   el('edit-' + target).textContent = filled ? 'Review text' : 'Paste text';
   el('edit-' + target).setAttribute('aria-label', el('edit-' + target).textContent + ' · ' + doc.label);
+  if (studio && !session) updateIntro();
+}
+
+function updateIntro() {
+  const prepared = el('role').value.trim() && el('resume').value.trim() && el('description').value.trim();
+  el('intro').textContent = !prepared ? 'Add a role, résumé and job description to begin.' :
+    el('written').checked ? 'Type your answers at your own pace.' :
+    'Start the interview and wait for Listening before you answer.';
 }
 
 function editDocument(target, imported) {
@@ -451,8 +459,7 @@ function syncStudio() {
   if (unavailable) el('written').checked = true;
   el('voice-status').hidden = !el('voice-status').textContent || (done && !voice.active);
   el('intro').hidden = !!session || !el('voice-status').hidden;
-  el('intro').textContent = el('written').checked ? 'Type your answers at your own pace.' :
-    'Add a role, résumé and job description to begin.';
+  if (!session) updateIntro();
   const last = session?.messages.filter(m => m.role === 'assistant').at(-1);
   el('question').textContent = last?.content || (micTest ? 'Check your microphone' : 'Ready when you are');
   if (!session) return;
@@ -506,6 +513,7 @@ function initStudio() {
   for (const id of ['preferences','change-settings','audio-config']) el(id).onclick = () => el('settings').showModal();
   el('voice-mode').onchange = el('voice-pause').onchange = controls;
   el('written').onchange = el('spoken').onchange = controls;
+  el('role').oninput = updateIntro;
   el('less').onclick = () => el('limit').stepDown();
   el('more').onclick = () => el('limit').stepUp();
   el('new').onclick = el('another').onclick = resetStudio;
@@ -665,53 +673,92 @@ async function testMicrophone() {
 }
 
 function drawScene() {
-  // Draw once at high resolution. Let the compositor animate the two layers.
-  const canvas = el('orb'), c = canvas.getContext('2d');
-  if (!c) return;
-  const tau = 2*Math.PI;
-  c.translate(400,400);
-  function glow(x,y,r,hex) {
-    const gradient = c.createRadialGradient(x,y,0,x,y,r);
-    gradient.addColorStop(0,hex);
-    gradient.addColorStop(1,hex.slice(0,7)+'00');
-    c.fillStyle = gradient;
-    c.fillRect(x-r,y-r,2*r,2*r);
-  }
-  glow(0,0,400,'#5553ff9a');
-  glow(-83,-52,320,'#338cffa6');
-  glow(84,65,306,'#b153ff9a');
-  c.globalCompositeOperation = 'screen';
-  const spectrum = c.createLinearGradient(-246,-174,246,174);
-  ['#20cfff','#67f6ff','#446aff','#9e64ff','#ff8be1'].forEach((color,i)=>spectrum.addColorStop(i/4,color));
-  c.strokeStyle = spectrum;
-  // Cross sections of a rippled shell create the folds and luminous edges.
-  function shell(rotation,phase,scale) {
+  const canvas = el('avatar'), c = canvas.getContext('2d');
+  if (!c || typeof Path2D === 'undefined' || !c.roundRect) return;
+  const {PI, sin, exp} = Math, TAU = 2 * PI;
+  function grad(g,stops){stops.forEach((v,i)=>g.addColorStop(i/(stops.length-1),v));return g}
+  const linear=(y,h,...cols)=>grad(c.createLinearGradient(0,y,0,y+h),cols);
+  const radial=(x,y,r,...cols)=>grad(c.createRadialGradient(x,y,0,x,y,r),cols);
+  function paint(p,f,s,w=1){if(f){c.fillStyle=f;c.fill(p)}if(s){c.strokeStyle=s;c.lineWidth=w;c.stroke(p)}}
+  function oval(x,y,a,b,f,s,w){let p=new Path2D;p.ellipse(x,y,a,b,0,0,TAU);paint(p,f,s,w)}
+  function path(d,...args){paint(new Path2D(d),...args)}
+  function box(x,y,w,h,r,...args){let p=new Path2D();p.roundRect(x,y,w,h,r);paint(p,...args)}
+  function mark(x,y,s,col){c.save();c.translate(x,y);c.scale(s,s);[10,23,34,20,10].forEach((h,i)=>box(i*7-16,-h/2,4,h,2,col));c.restore()}
+  function glow(col,n){c.shadowColor=col;c.shadowBlur=n}
+  function flat(){c.shadowBlur=0;c.shadowColor='transparent'}
+
+  // The avatar mirrors the interview state. No camera or emotion inference.
+  function paintAvatar(phase, t, dt, volume, level, still) {
+    const listen = phase === 'listening' || phase === 'testing';
+    const think = ['preparing','thinking','transcribing'].includes(phase);
+    const complete = phase === 'completed';
+    const happy = phase === 'idle' || complete;
+    const followUp = phase === 'speaking' && session?.messages.at(-1)?.probe;
+    const col = listen ? '#69f3db' : think ? '#dfacff' :
+      happy || followUp ? '#ffce95' : '#8ee5ff';
+    const vol = still ? 0 : volume;
+    const focus = think ? Math.min(1, dt * 4) : 0;
+    const nod = listen && !still ? level * sin(dt * 6) * .85 : 0;
+    const lean = (listen ? 4 : think ? -5 : followUp ? 3 : sin(t * 1.7) * 1.4) * Math.min(1, dt * 4);
+    c.clearRect(0, 0, canvas.width, canvas.height);
     c.save();
-    c.rotate(rotation);
-    c.scale(scale,scale);
-    for (let i=0;i<144;i++) {
-      const t = i/143;
-      c.beginPath();
-      for (let j=0;j<=360;j++) {
-        const a=tau*j/360;
-        const r=241 + 33*Math.sin(3*a+phase+2*t) + 18*Math.sin(2*a-4*t) + 12*Math.cos(5*a+phase);
-        const x=r*Math.cos(a);
-        const y=r*Math.sin(a)*(.93-.5*t)+72*Math.sin(2*a+phase)*t+55*t;
-        c.lineTo(x,y);
-      }
-      c.closePath();
-      c.lineWidth=i%5===0?1.8:1.1;
-      c.globalAlpha=.095+.22*Math.pow(Math.abs(t*2-1),6);
-      c.stroke();
+    c.scale(1.15, 1.15);
+    c.translate(261, 178 + 4 * sin(t * 1.9));
+    // Porcelain collar and shoulders
+    glow('#050921a8',26);oval(0,212,130,58,linear(154,112,'#b5bcff','#5963af','#232847'));flat();
+    path('M-136 223 Q-131 162 -46 152 L46 152 Q131 162 136 223 C103 285 -103 285 -136 223Z',radial(-21,166,152,'#fff','#bac9f5','#6477c1','#2a3568'),'#b9c6ff',1.6);
+    oval(0,166,79,30,'#20294e','#7e93cc',5);
+    oval(0,159,64,27,'#10172d',col,2);
+    box(-40,209,80,39,19,'#222a50','#d0deff',2);mark(0,228,.83,col);
+    c.translate(1+sin(t*1.7)*3,vol*2+nod*11);c.rotate(lean*PI/180);
+    // Headphones
+    for(let side of [-1,1]){
+     c.save();c.scale(side,1);c.translate(189,1);
+     oval(1,4,36,69,linear(-65,134,'#dbedff','#667cce','#363774','#8387d7'));
+     oval(7,4,25,57,'#192349','#788fe4',2);
+     glow(col,14);oval(14,4,12,41,null,col,3);flat();
+     box(10,-17,7,42,4,col); c.restore()
     }
-    c.restore();
+    const shell='M-201 7 C-201 -107 -147 -151 0 -151 C147 -151 201 -107 201 7 C201 118 142 158 0 158 C-142 158 -201 118 -201 7Z';
+    glow('#050919ac',35);path(shell,radial(-59,-130,337,'#ffffff','#e4ecff','#aebced','#6577bb','#303761'),'#c5d7ff',2);flat();
+    path('M-186 -50 C-164 -125 -100 -145 14 -143 C98 -143 152 -119 177 -77 C136 -127 25 -135 -51 -124 Q-142 -114 -186 -50Z','#ffffff9c');
+    path('M-158 103 Q-95 147 2 141 Q110 141 162 96 Q125 152 0 154 Q-111 154 -158 103Z','#dedfff70');
+    c.translate((think?-13:listen?7:sin(t*1.3)*3),4+nod*4-focus*5);
+    const visor='M-173 1 C-173 -83 -126 -110 0 -110 C126 -110 173 -83 173 1 C173 84 128 118 0 118 C-128 118 -173 84 -173 1Z';
+    path(visor,'#10172f',linear(-120,250,'#566598','#93acfa','#f4fbff'),12);
+    path(visor,radial(-25,-130,270,'#394671','#101934','#050c20','#182950'),'#101733',6);
+    path('M-160 -17 C-144 -115 54 -119 124 -73 C25 -87 -57 -52 -130 -13 Q-160 5 -160 -17Z','#cce5ff0e');
+    path('M-144 -49 Q-113 -91 -31 -93',null,'#dbeeff55',3);
+    // Eyes, brows, warm cheeks
+    let blink=1;
+    blink -= .97 * exp(-(((t % 3.85 - 2.9) / .076) ** 2));
+    for(let side of [-1,1]){
+      c.save();c.translate(side*74,1);let gazeX=-13*focus+sin(t*.95)*2,gazeY=-10*focus+nod*2;
+      oval(14*side,41,38,17,radial(14*side,41,38,'#fa92b445','#f985ae00'));
+      let by=-49-(listen?7:0)-(think?side*10:vol*4)-2*sin(t*2);
+      c.beginPath();c.moveTo(-23,by+3);c.quadraticCurveTo(0,by-10,22,by+3);c.lineWidth=5;c.strokeStyle='#96bcf5';c.stroke();
+      c.translate(gazeX,gazeY);c.scale(1,blink);
+      glow('#4aaaff',17);
+      if(complete){
+       path('M-23 7 Q0 -26 23 7',null,'#aafaff',10);
+      }else{
+       oval(0,0,21,listen?31:28,linear(-30,60,'#ffffff','#a2f3ff','#59b7ff'));
+       flat();oval(2,3,11,18,'#192b50');oval(-2,-6,5.5,7,'white');oval(6,9,2.4,3,'#74f4ff');
+      }c.restore()
+    }
+    glow('#79dfff',9);
+    if(think){
+     for(let j=-1;j<2;j++)oval(j*21,56-6*sin(dt*7-j),5.8,5.8,col);
+    }else{
+     let w=happy?37:listen?24:31-10*vol,upper=happy?40:47,smile=happy?29:listen?12:17;
+     c.beginPath();c.moveTo(-w,upper);c.quadraticCurveTo(0,upper+smile-26*vol,w,upper);
+     c.quadraticCurveTo(0,upper+smile+44*vol,-w,upper);
+     c.fillStyle='#8aeaff';c.fill();c.strokeStyle='#b9f8ff';c.lineWidth=6;c.stroke();
+     if(vol>.23){flat();oval(0,upper+smile*.5+6*vol,w*.59,11*vol,'#0f2854')}
+    }
+    flat();c.restore();
   }
-  shell(-.4,1.5,1.02);
-  shell(2.7,2.7,.98);
-  shell(.91,1.1,.87);
-  glow(-160,-125,130,'#25e9ffb0');
-  glow(155,120,140,'#ed5affaa');
-  glow(60,-165,110,'#776aff88');
+
   // A stable seed prevents flicker on resize.
   function paintWaves() {
     const waves = el('waves'), w = waves.clientWidth, h = waves.clientHeight;
@@ -746,24 +793,37 @@ function drawScene() {
     }
   }
   new ResizeObserver(paintWaves).observe(el('waves'));
-
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  let frame;
-  function react() {
-    const phase = el('stage').dataset.phase;
-    if (motion.matches || !['testing','listening'].includes(phase)) {
-      canvas.style.removeProperty('--level');
-      el('waves').style.removeProperty('--level');
-      return;
+  const stage = el('stage'), waves = el('waves');
+  let request, previousPhase, started, lastDraw = -Infinity, mouth = 0;
+  function animate(now) {
+    if (document.hidden) return;
+    const phase = stage.dataset.phase;
+    const changed = phase !== previousPhase;
+    if (changed) {
+      previousPhase = phase;
+      started = now;
+      mouth = 0;
     }
-    const level = el('mic-level').value;
-    canvas.style.setProperty('--level',level);
-    el('waves').style.setProperty('--level',level);
-    frame = setTimeout(react,80);
+    const still = motion.matches;
+    const speaking = phase === 'speaking';
+    const listening = phase === 'listening' || phase === 'testing';
+    if (changed || still || now - lastDraw >= (speaking ? 32 : listening ? 55 : 85)) {
+      lastDraw = now;
+      mouth = speaking && !still ? .35 * mouth + .65 * voice.speechLevel() : 0;
+      const level = listening && !still ? el('mic-level').value : mouth;
+      waves.style.setProperty('--level', level);
+      paintAvatar(phase, still ? 0 : now/1000, still ? 1 : (now-started)/1000, mouth, level, still);
+    }
+    if (!still) request = requestAnimationFrame(animate);
   }
-  function update() { clearTimeout(frame); react(); }
-  new MutationObserver(update).observe(el('stage'),{attributes:true,attributeFilter:['data-phase']});
-  motion.addEventListener('change',update);
+  function update() {
+    cancelAnimationFrame(request);
+    animate(performance.now());
+  }
+  new MutationObserver(update).observe(stage, {attributes:true, attributeFilter:['data-phase']});
+  motion.addEventListener('change', update);
+  document.addEventListener('visibilitychange', update);
   update();
 }
 

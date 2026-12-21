@@ -21,3 +21,4 @@ __pycache__/
 /database/*.db
 /database/*.sqlite
 /database/*.sqlite3
+~$*.docx
