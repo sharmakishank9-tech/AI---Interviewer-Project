@@ -1,0 +1,58 @@
+"""Separate synthetic transfer check. Keep the first result when tuning elsewhere."""
+from scripts.benchmark_reasoning import run
+
+# A short adequate explanation, a misconception and a partial answer for
+# each independently worded prompt. Last three skills were uncovered at the first run.
+CASES = [
+    ("inventory", "Our fetch request gets HTTP 503. How does the browser expose that failure?",
+     "Await still gives me a Response. I branch on its status.",
+     "It is thrown as an exception by the browser.",
+     "I show a banner if the operation fails."),
+    ("counter", "In React does the click handler read fresh state directly after calling setCount?",
+     "It still closes over the count from the current render.",
+     "Yes, the setter synchronously replaces the captured count.",
+     "A button click can cause a rerender."),
+    ("autocomplete", "How would you handle out of order responses in a search dropdown?",
+     "I tag each request with a sequence number and only apply the latest one.",
+     "JavaScript is single threaded so the first request completes first.",
+     "I throttle keystrokes on that input."),
+    ("rooms", "How could a database stop two reservations for the same room and night?",
+     "Enforce uniqueness on the room and date together and return a conflict for a duplicate.",
+     "Reading the vacant rooms in the UI makes duplicate writes impossible.",
+     "The page checks room availability before opening the form."),
+    ("plans", "What might make a table scan the best PostgreSQL plan?",
+     "When most rows qualify it saves a lot of random reads.",
+     "Postgres only scans a table if no index exists.",
+     "I would examine the logs of the query."),
+    ("checkout", "How do you retry checkout when an order request timed out?",
+     "The client sends the same idempotency token and the backend reuses the saved result for that token.",
+     "If I got no reply it is safe to send a brand new order.",
+     "I put failed calls on a queue."),
+    ("families", "How does your SQL query show categories with a count of zero records?",
+     "Left join the items and count the item key rather than the entire row.",
+     "I use count(*) after my left join to count only actual items.",
+     "I group all the records by category."),
+    ("receipts", "What handles the gap between a database commit and sending a broker message?",
+     "Store an outbox row in the transaction and have a worker retry deliveries with the same ID.",
+     "Calling the publish method on the next line makes the operations indivisible.",
+     "I record a message in the application logs."),
+    ("latency", "How do you aggregate the 99th percentile across API instances?",
+     "Sum matching histogram buckets for the interval before calculating the quantile.",
+     "I take the maximum of the instance percentiles.",
+     "I instrument the endpoint on each host."),
+    ("css", "How would you prevent a large picture from overflowing a narrow layout?",
+     "A maximum width of one hundred percent and automatic height keep it within the container.",
+     "A fixed width of 1200 pixels fits every mobile viewport.",
+     "I would update the style sheet."),
+    ("timezone", "How do you preserve an instant when displaying it in different time zones?",
+     "Store the UTC timestamp and format it in the selected local zone at display time.",
+     "I drop the offset and use the clock reading as UTC regardless of origin.",
+     "I add a date formatter."),
+    ("testing", "How do you reproduce a test failure that depends on the random data generator?",
+     "Save the seed, input and generator version and replay the failure in isolation.",
+     "Using a fresh random seed on each run recreates the exact data.",
+     "I restart the test runner."),
+]
+
+if __name__ == "__main__":
+    run("guided", CASES)

@@ -56,7 +56,9 @@ class VoiceTests(unittest.TestCase):
                 self.assertTrue(voice.transcribe(b'preview', preview=True)['retry'])
             voice.transcribe(b'preview', preview=True)
             voice.transcribe(b'final')
-        self.assertEqual(calls, [(16000*6, 1, 0.0, 48), (16000*9, 3, None, None)])
+        with patch.object(voice, 'require_ready'), patch('backend.voice_runtime.decode_recording', return_value=np.ones(24000)):
+            voice.transcribe(b'short', preview=True)
+        self.assertEqual(calls, [(16000*6, 1, 0.0, 48), (16000*9, 3, None, None), (24000, 1, 0.0, 12)])
 
     def test_decoder_resamples_and_bounds_duration(self):
         def wav(seconds):

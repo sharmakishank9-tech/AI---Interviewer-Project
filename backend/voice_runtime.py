@@ -57,6 +57,7 @@ class VoiceRuntime:
         self.stt = None
         self.cached_speech = OrderedDict()
         self.cache_bytes = 0
+        self.preparing = threading.Lock()
 
     def status(self):
         missing = [name for name in ("kokoro_onnx", "soundfile", "faster_whisper") if find_spec(name) is None]
@@ -70,18 +71,48 @@ class VoiceRuntime:
         if not self.status()["ready"]:
             raise RuntimeError("Local voice setup is incomplete. Follow the README voice setup steps")
 
-    def speak(self, text):
+    def prepare(self):
+        """Load local models once while the user completes voice setup."""
+        self.require_ready()
+        if self.tts is not None and self.stt is not None:
+            return
+        if not self.preparing.acquire(blocking=False):
+            return
+
+        def load():
+            try:
+                with self.synthesis_lock:
+                    self._load_synthesizer()
+                self.warm_recognition()
+            except Exception:
+                # Optional warmup. The foreground path retries and reports errors.
+                import logging
+                logging.getLogger(__name__).warning("Voice preparation failed, will retry on demand")
+            finally:
+                self.preparing.release()
+
+        threading.Thread(target=load, daemon=True, name="voice-prepare").start()
+
+    def _load_synthesizer(self):
+        if self.tts is None:
+            from voice.tts_engine import load_engine
+            self.tts = load_engine(MODELS)
+
+    def prefetch(self, text):
+        return self.speak(text, background=True)
+
+    def speak(self, text, *, background=False):
         if not isinstance(text, str) or not text.strip() or len(text) > 1500:
             raise ValueError("Speech text must contain 1 to 1,500 characters")
         self.require_ready()
-        with self.synthesis_lock:
+        if not self.synthesis_lock.acquire(blocking=not background):
+            return None
+        try:
             if text in self.cached_speech:
                 self.cached_speech.move_to_end(text)
                 return self.cached_speech[text]
             import soundfile as sf
-            if self.tts is None:
-                from voice.tts_engine import load_engine
-                self.tts = load_engine(MODELS)
+            self._load_synthesizer()
             samples, rate = self.tts.create(text, voice="af_sarah", speed=1.0, lang="en-us")
             output = BytesIO()
             sf.write(output, samples, rate, format="WAV", subtype="PCM_16")
@@ -91,6 +122,8 @@ class VoiceRuntime:
             while self.cache_bytes > 8 * 1024 * 1024:
                 self.cache_bytes -= len(self.cached_speech.popitem(last=False)[1])
             return result
+        finally:
+            self.synthesis_lock.release()
 
     def warm_recognition(self):
         with self.recognition_lock:
@@ -132,7 +165,8 @@ class VoiceRuntime:
                 samples = samples[-6 * 16000:]
                 # An incomplete phrase can otherwise trigger several costly
                 # decoding retries while the final answer waits for the CPU.
-                options = {"beam_size": 1, "temperature": 0.0, "max_new_tokens": 48}
+                options = {"beam_size": 1, "temperature": 0.0, "no_repeat_ngram_size": 3,
+                           "max_new_tokens": max(12, math.ceil(len(samples) / 2000))}
             segments, _ = self.stt.transcribe(samples, language="en", vad_filter=True,
                                               condition_on_previous_text=False, **options)
             result = transcript_result(segments)

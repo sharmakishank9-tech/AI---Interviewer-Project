@@ -25,7 +25,7 @@ def speak(text):
 
 if __name__ == '__main__':
     session = json.loads(post('/api/sessions', json.dumps(dict(
-        role='Python developer - synthetic voice check', experience='Junior', skills='Python, APIs, testing',
+        role='Python developer - synthetic voice check', experience='2', target_level='junior', skills='Python, APIs, testing',
         resume='Built inventory APIs in Python with automated tests.',
         job_description='Build Python APIs, write automated tests, collaborate on production issues.',
         question_limit=8)).encode()))

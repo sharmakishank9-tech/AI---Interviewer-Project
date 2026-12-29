@@ -17,7 +17,7 @@ def main():
     ]
     results = []
     for role, jd, resume in cases:
-        with request("/api/sessions", dict(role=role, resume=resume, job_description=jd, question_limit=4)) as response:
+        with request("/api/sessions", dict(role=role, experience='3', target_level='senior', resume=resume, job_description=jd, question_limit=4)) as response:
             session = json.load(response)
         turns = []
         for answer in [resume, "I discussed the issue with my colleague and documented our decision.", "I would check the available evidence before deciding.", "I am motivated by this role and can discuss availability."]:

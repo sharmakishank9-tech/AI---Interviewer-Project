@@ -1,0 +1,62 @@
+[
+  {
+    "id": "catalog",
+    "question": "When native fetch receives HTTP 500 from a catalog server, how do you surface the failure?",
+    "answers": [
+      ["next", "I examine the status before reading JSON. If it isn't a success I show an error and log that status."],
+      ["follow_up", "I put the await inside try and catch. A 500 automatically goes to the catch clause."],
+      ["next", "I used to depend on catch alone. I fixed that by branching on response.ok because server errors still return a Response."],
+      ["follow_up", "We let the user try the request again if it goes wrong."]
+    ]
+  },
+  {
+    "id": "quantity",
+    "question": "In React, a click handler calls a state setter and immediately logs the state variable. What will it log?",
+    "answers": [
+      ["follow_up", "It logs the new quantity since the setter finished before the log statement."],
+      ["next", "The old quantity. The setter schedules a render, and this event still sees the earlier snapshot."],
+      ["follow_up", "The framework batches updates for performance."],
+      ["next", "The binding belongs to the render that created that handler. It keeps the value it had at the start of the click."]
+    ]
+  },
+  {
+    "id": "autocomplete",
+    "question": "What prevents a stale response for an earlier search from replacing a newer suggestion list?",
+    "answers": [
+      ["next", "I number the searches and only display a result when its number equals the latest one."],
+      ["follow_up", "A 300 millisecond debounce means the replies must come back in the right order."],
+      ["follow_up", "We keep the suggestions in component state."],
+      ["next", "I use AbortController to cancel the previous fetch and ignore any completion after that request has been superseded."]
+    ]
+  },
+  {
+    "id": "fulfillment",
+    "question": "An order POST times out. How can you retry without charging twice?",
+    "answers": [
+      ["follow_up", "I generate a new idempotency key on every attempt, so each request has its own unique identity."],
+      ["next", "The server records a unique client operation ID and its outcome atomically with the order. Every retry sends that same ID and gets the recorded outcome."],
+      ["next", "I query the order status first. If it committed I return the receipt. I only resend after definitive confirmation that the first attempt failed without writing anything."],
+      ["follow_up", "I retry twice, waiting a little longer each time."]
+    ]
+  },
+  {
+    "id": "unmatched",
+    "question": "In SQL, how do you include a project with zero matching tickets when you count tickets per project?",
+    "answers": [
+      ["follow_up", "I left join the tickets then count(*) because a project without tickets has no joined row."],
+      ["next", "Start with projects, left join tickets, group by project and count the ticket ID. It is null for an unmatched row."],
+      ["follow_up", "I group by a unique project identifier."],
+      ["next", "A correlated subquery computes the ticket count for each project. The outer query still returns every project, even those with no matching tickets."]
+    ]
+  },
+  {
+    "id": "service",
+    "question": "How do you calculate a fleet p95 from several replicas with very different request volumes?",
+    "answers": [
+      ["next", "I merge compatible histogram buckets across all replicas for one interval, then estimate the percentile from the combined data."],
+      ["follow_up", "Each replica reports p95. I use a request weighted average of those values."],
+      ["next", "When we have every duration, we pool the raw samples and compute the percentile over the single sorted list."],
+      ["follow_up", "Every replica exports a latency metric once a minute to our monitoring system."]
+    ]
+  }
+]

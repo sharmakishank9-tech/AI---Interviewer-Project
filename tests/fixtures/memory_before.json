@@ -1,0 +1,242 @@
+{
+  "digest": "77d27b2691bbf12d14ea850f25cf2b787271c4af9fa060c966debae1c8f14b04",
+  "rows": [
+    {
+      "title": "Skill denial",
+      "first": "I used SQL for the checkout dashboard.",
+      "later": "I have never used SQL.",
+      "expected": "clarify",
+      "actual": "review",
+      "next": "Imagine a change to React is already affecting customers. How would you choose between reversing it and fixing it in place?",
+      "flags": [
+        {
+          "key": "experience:sql",
+          "term": "SQL",
+          "source": "Q2",
+          "quote": "I used SQL for the checkout dashboard.",
+          "answer_number": 7,
+          "answer_quote": "I have never used SQL.",
+          "asked": null,
+          "response": null
+        }
+      ],
+      "asked": []
+    },
+    {
+      "title": "Reverse skill claim",
+      "first": "I have never used SQL.",
+      "later": "I used SQL for the checkout dashboard.",
+      "expected": "clarify",
+      "actual": "none",
+      "next": "If the server committed the order before the timeout, how would a retry avoid a second order?",
+      "flags": [],
+      "asked": []
+    },
+    {
+      "title": "Ownership",
+      "first": "I led the Atlas migration.",
+      "later": "I only observed the Atlas migration.",
+      "expected": "clarify",
+      "actual": "review",
+      "next": "Imagine a change to React is already affecting customers. How would you choose between reversing it and fixing it in place?",
+      "flags": [
+        {
+          "key": "ownership",
+          "term": null,
+          "source": "Q2",
+          "quote": "I led the Atlas migration.",
+          "answer_number": 7,
+          "answer_quote": "I only observed the Atlas migration.",
+          "asked": null,
+          "response": null
+        }
+      ],
+      "asked": []
+    },
+    {
+      "title": "Changed result",
+      "first": "I reduced checkout latency by 40%.",
+      "later": "I reduced checkout latency by 15%.",
+      "expected": "clarify",
+      "actual": "none",
+      "next": "If the server committed the order before the timeout, how would a retry avoid a second order?",
+      "flags": [],
+      "asked": []
+    },
+    {
+      "title": "Changed duration",
+      "first": "Checkout latency was 250 ms.",
+      "later": "Checkout latency was 0.4 seconds.",
+      "expected": "clarify",
+      "actual": "none",
+      "next": "If the server committed the order before the timeout, how would a retry avoid a second order?",
+      "flags": [],
+      "asked": []
+    },
+    {
+      "title": "Same duration",
+      "first": "Checkout latency was 250 ms.",
+      "later": "Checkout latency was 0.25 seconds.",
+      "expected": "none",
+      "actual": "none",
+      "next": "If the server committed the order before the timeout, how would a retry avoid a second order?",
+      "flags": [],
+      "asked": []
+    },
+    {
+      "title": "Different project",
+      "first": "I led the Atlas migration.",
+      "later": "I only observed the Beacon migration.",
+      "expected": "none",
+      "actual": "review",
+      "next": "Imagine a change to React is already affecting customers. How would you choose between reversing it and fixing it in place?",
+      "flags": [
+        {
+          "key": "ownership",
+          "term": null,
+          "source": "Q2",
+          "quote": "I led the Atlas migration.",
+          "answer_number": 7,
+          "answer_quote": "I only observed the Beacon migration.",
+          "asked": null,
+          "response": null
+        }
+      ],
+      "asked": []
+    },
+    {
+      "title": "Different project with same tool",
+      "first": "I used SQL for the checkout dashboard.",
+      "later": "I did not use SQL on the billing dashboard.",
+      "expected": "none",
+      "actual": "review",
+      "next": "If the server committed the order before the timeout, how would a retry avoid a second order?",
+      "flags": [
+        {
+          "key": "experience:sql",
+          "term": "SQL",
+          "source": "Q2",
+          "quote": "I used SQL for the checkout dashboard.",
+          "answer_number": 7,
+          "answer_quote": "I did not use SQL on the billing dashboard.",
+          "asked": null,
+          "response": null
+        }
+      ],
+      "asked": []
+    },
+    {
+      "title": "Learning later",
+      "first": "I had never used SQL before joining.",
+      "later": "I used SQL after joining.",
+      "expected": "none",
+      "actual": "none",
+      "next": "If the server committed the order before the timeout, how would a retry avoid a second order?",
+      "flags": [],
+      "asked": []
+    },
+    {
+      "title": "Team experience",
+      "first": "My colleague used SQL on the dashboard.",
+      "later": "I have never used SQL.",
+      "expected": "none",
+      "actual": "review",
+      "next": "Imagine a change to checkout latency is already affecting customers. How would you choose between reversing it and fixing it in place?",
+      "flags": [
+        {
+          "key": "experience:sql",
+          "term": "SQL",
+          "source": "Q2",
+          "quote": "My colleague used SQL on the dashboard.",
+          "answer_number": 7,
+          "answer_quote": "I have never used SQL.",
+          "asked": null,
+          "response": null
+        }
+      ],
+      "asked": []
+    },
+    {
+      "title": "Different workload",
+      "first": "I reduced checkout latency by 40%.",
+      "later": "I reduced search latency by 15%.",
+      "expected": "none",
+      "actual": "none",
+      "next": "If the server committed the order before the timeout, how would a retry avoid a second order?",
+      "flags": [],
+      "asked": []
+    },
+    {
+      "title": "Different periods",
+      "first": "Checkout latency was 400 ms in January.",
+      "later": "Checkout latency was 240 ms in March.",
+      "expected": "none",
+      "actual": "none",
+      "next": "If the server committed the order before the timeout, how would a retry avoid a second order?",
+      "flags": [],
+      "asked": []
+    },
+    {
+      "title": "Hypothetical",
+      "first": "I reduced checkout latency by 40%.",
+      "later": "I would reduce checkout latency by 15%.",
+      "expected": "none",
+      "actual": "none",
+      "next": "If the server committed the order before the timeout, how would a retry avoid a second order?",
+      "flags": [],
+      "asked": []
+    },
+    {
+      "title": "Explicit correction",
+      "first": "I reduced checkout latency by 40%.",
+      "later": "Correction, I reduced checkout latency by 15%.",
+      "expected": "corrected",
+      "actual": "none",
+      "next": "If the server committed the order before the timeout, how would a retry avoid a second order?",
+      "flags": [],
+      "asked": []
+    },
+    {
+      "title": "Correction to skill",
+      "first": "I used SQL for the checkout dashboard.",
+      "later": "To correct my earlier answer, I have never used SQL.",
+      "expected": "corrected",
+      "actual": "review",
+      "next": "Imagine a change to React is already affecting customers. How would you choose between reversing it and fixing it in place?",
+      "flags": [
+        {
+          "key": "experience:sql",
+          "term": "SQL",
+          "source": "Q2",
+          "quote": "I used SQL for the checkout dashboard.",
+          "answer_number": 7,
+          "answer_quote": "To correct my earlier answer, I have never used SQL.",
+          "asked": null,
+          "response": null
+        }
+      ],
+      "asked": []
+    },
+    {
+      "title": "No spare slot",
+      "first": "I used SQL for the checkout dashboard.",
+      "later": "I have never used SQL.",
+      "expected": "review",
+      "actual": "review",
+      "next": "What working conditions help you do your best work in this role?",
+      "flags": [
+        {
+          "key": "experience:sql",
+          "term": "SQL",
+          "source": "Q2",
+          "quote": "I used SQL for the checkout dashboard.",
+          "answer_number": 7,
+          "answer_quote": "I have never used SQL.",
+          "asked": null,
+          "response": null
+        }
+      ],
+      "asked": []
+    }
+  ]
+}

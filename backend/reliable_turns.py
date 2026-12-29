@@ -67,6 +67,8 @@ def reliable_answer_events(store, identifier, answer, generate, provider, ground
     if pending and pending.get('voice_mode') and pending['voice_mode'] != voice_mode:
         raise TurnConflict('Retry the saved answer with its original question mode.')
     claimed = copy.deepcopy(original)
+    if voice_mode in ('quick', 'model'):
+        claimed['question_mode'] = voice_mode
     # Compact legacy receipts when the next turn is saved.
     for receipt in claimed.get('turn_receipts', {}).values():
         receipt.pop('result', None)

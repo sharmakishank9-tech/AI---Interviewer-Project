@@ -34,7 +34,8 @@ class TesterAccessTests(unittest.TestCase):
                 self.assertEqual(json.loads(call('/api/sessions',{'Authorization':auth})[1]),[])
                 self.assertEqual(call(headers={'Authorization':auth,'Origin':'https://evil.example'})[0],403)
                 self.assertEqual(call(headers={'Authorization':auth,'Sec-Fetch-Site':'cross-site'})[0],403)
-                body=json.dumps(dict(role='Synthetic tester',resume='Built reports',job_description='Build reports',question_limit=4)).encode()
+                body=json.dumps(dict(role='Synthetic tester',resume='Built reports',job_description='Build reports',
+                                     experience='3',target_level='senior',question_limit=4)).encode()
                 self.assertEqual(call('/api/sessions',{'Authorization':auth,'Origin':'https://demo.example'},body)[0],201)
                 settings['expires']=0;config.write_text(json.dumps(settings))
                 self.assertEqual(call(headers={'Authorization':auth})[0],403)

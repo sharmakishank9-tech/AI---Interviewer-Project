@@ -26,7 +26,7 @@ def follow_up_controls():
             ('We implemented the feature as a team.', 'ownership'),
             ('I implemented the feature.', 'verification'),
         ):
-            s = create_session(dict(role='Full-Stack Developer', question_limit=8,
+            s = create_session(dict(role='Full-Stack Developer', question_limit=8, experience='3', target_level='senior',
                                     resume=resume, job_description=jd))
             question = quick_question(s, answer)
             rows.append(dict(source=source, answer=answer, expected=expected,
@@ -39,7 +39,7 @@ def run():
     rows = []
     for mode in ('guided', 'phi3:mini', 'mistral:latest'):
         for source, jd, resume, answer in CASES:
-            s = create_session(dict(role='Full-Stack Developer', question_limit=8,
+            s = create_session(dict(role='Full-Stack Developer', question_limit=8, experience='3', target_level='senior',
                                model=mode, resume=resume, job_description=jd))
             calls = []
             def observe(*args, **kwargs):

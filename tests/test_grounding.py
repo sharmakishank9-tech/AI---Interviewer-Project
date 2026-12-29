@@ -1,7 +1,9 @@
 import json
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
+from unittest.mock import patch
 from backend.grounding import question_plan, grounded_messages, validate_question
 from backend.live_interviewer import Store, create_session, answer_events, report, grounded_question
 
@@ -9,6 +11,30 @@ from backend.live_interviewer import Store, create_session, answer_events, repor
 class GroundingTests(unittest.TestCase):
     def setUp(self):
         self.config = dict(role="Engineer", resume="Built inventory APIs.", job_description="Build and test APIs.", question_limit=4)
+
+    def test_qwen_uses_the_assigned_topic_and_non_thinking_mode(self):
+        from backend.live_interviewer import voice_question
+        config = dict(self.config, question_limit=8, job_description="Build React dashboards.",
+                      resume="I maintained a React dashboard.", experience="3", target_level="senior")
+        answer = "I compared the dashboard results with the original database records and tested empty responses."
+        for model in ("qwen3:0.6b", "phi3:mini", "mistral:latest"):
+            with self.subTest(model=model):
+                session = create_session(dict(config, model=model))
+                question = "How would you verify an empty result in React?"
+                proposal = dict(question=question, kind="grounded", source_ids=["JD-1"])
+                body = json.dumps({"message": {"content": json.dumps(proposal)}}).encode()
+                with patch("urllib.request.urlopen", return_value=BytesIO(body)) as call:
+                    result = voice_question(session, answer)
+                payload = json.loads(call.call_args.args[0].data)
+                self.assertEqual(payload["model"], model)
+                self.assertEqual(result["content"], question)
+                evidence = json.loads(payload["messages"][-1]["content"])
+                if model == "qwen3:0.6b":
+                    self.assertIs(payload["think"], False)
+                    self.assertEqual(evidence["exact_topic_for_next_question"], "React")
+                else:
+                    self.assertNotIn("think", payload)
+                    self.assertNotIn("exact_topic_for_next_question", evidence)
 
     def test_all_categories_in_every_supported_length(self):
         for count in range(4, 21):

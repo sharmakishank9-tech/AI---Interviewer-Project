@@ -36,7 +36,7 @@ def benchmark():
         store = Store(Path(directory)/'synthetic.db')
         for row in cases:
             role, jd = row['role'], row['job_description']
-            session, result = interview(store, dict(role=role, job_description=jd,
+            session, result = interview(store, dict(role=role, job_description=jd, experience='3', target_level='senior',
                                                     resume='Assisted in relevant projects.'),
                                         ['I observed the process.']*8)
             questions = [q for q in session['messages'] if q.get('category')]

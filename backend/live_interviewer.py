@@ -9,6 +9,7 @@ import urllib.request
 from contextlib import closing
 from copy import copy
 from datetime import datetime, timezone
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from uuid import uuid4
@@ -19,8 +20,9 @@ from backend.role_plan import excerpts, term_pattern, UNSAFE
 from backend.interview_memory import OBSERVER, select_focus, coverage
 from backend.voice_runtime import VoiceRuntime, MAX_AUDIO_BYTES
 from backend.reliable_turns import reliable_answer_events, TurnConflict
-from backend.quick_questions import quick_question, clarification
+from backend.quick_questions import anticipated_question, quick_question, clarification
 from backend.interview_review import planned_probe, review, DECLINE
+from backend import experience, second_read, model_questions, interview_controller, practice_cases, semantic_review
 
 ROOT = Path(__file__).resolve().parents[1]
 OLLAMA = "http://127.0.0.1:11434"
@@ -39,6 +41,9 @@ def validate_config(data):
     if not result["role"]:
         raise ValueError("Enter a job role")
     result["model"] = result["model"] or "phi3:mini"
+    result["question_mode"] = data.get("question_mode", "quick")
+    if result["question_mode"] not in ("quick", "model"):
+        raise ValueError("Choose quick or model question mode")
     count = data.get("question_limit", 6)
     if type(count) is not int or not 2 <= count <= 20:
         raise ValueError("Question limit must be between 2 and 20")
@@ -105,7 +110,13 @@ class Store:
             db.execute("DELETE FROM live_sessions WHERE id=? AND owner=?", (identifier, self.owner))
 
 
-def create_session(data):
+def create_session(data, *, require_profile=False):
+    # Old offline callers and pre-upgrade sessions may lack the new fields.
+    plan = None
+    if require_profile or 'target_level' in data:
+        if type(data.get("experience")) in (int, float):
+            data = {**data, "experience": str(data["experience"])}
+        plan = experience.profile(data.get("experience"), data.get("target_level"))
     config = validate_config(data)
     session = {**config, "id": str(uuid4()), "created": datetime.now(timezone.utc).isoformat(),
             "status": "active", "question_count": 1,
@@ -123,10 +134,23 @@ def create_session(data):
             opening = session['messages'][0]
             opening['content'] = f'What part of your background would help you {task} in this role?'
             opening['sources'] = excerpts(config['job_description'], item)
+    if plan and config["resume"]:
+        session["experience_plan"] = plan
+        focus = experience.opening_focus(session)
+        first = session["messages"][0]
+        first.update(content=experience.opening(session, focus), depth=plan["start"])
+        if focus:
+            first["sources"] = excerpts(config["job_description"], focus)
     return session
 
 
 def grounded_question(session, answer, timeout=180):
+    if session.get("experience_plan"):
+        category = session["question_plan"][session["question_count"]]
+        # Keep the target scenario, probes and HR deterministic in both modes.
+        first_hr = category == "hr" and "hr" not in session["question_plan"][:session["question_count"]]
+        if category == "scenario" or first_hr or experience.probe_for(session, answer):
+            return quick_question(session, answer)
     focus = None
     if session['question_plan'][session['question_count']] != 'hr':
         clarify = clarification(session, answer)
@@ -139,7 +163,12 @@ def grounded_question(session, answer, timeout=180):
         focus = select_focus(session, role_plan(session), answer)
         if not focus:
             return quick_question(session, answer)
-    messages, sources, category = grounded_messages(session, answer, focus)
+    category = session['question_plan'][session['question_count']]
+    compact = session.get('experience_plan') and category in ('technical', 'behavioral')
+    if compact:
+        messages, sources = model_questions.prompt(session, answer, focus, category)
+    else:
+        messages, sources, category = grounded_messages(session, answer, focus)
     if category == "hr":
         # Keep HR on job-related motivation/preferences. The small model drifted
         # back to technical questions despite an explicit HR instruction.
@@ -158,15 +187,45 @@ def grounded_question(session, answer, timeout=180):
         "source_ids": {"type": "array", "minItems": 1, "items": {"type": "string", "enum": [s["id"] for s in sources]}},
         "kind": {"type": "string", "enum": ["hypothetical"] if category == "scenario" else ["grounded"]}},
         "required": ["question", "source_ids", "kind"], "additionalProperties": False}
+    if compact:
+        schema = {"type":"object", "properties":{"question":{"type":"string","pattern":r"^[^?\n]+\?$"}},
+                  "required":["question"], "additionalProperties":False}
     payload = {"model": session["model"], "messages": messages, "stream": False, "format": schema,
-               "keep_alive": "10m", "options": {"temperature": 0, "num_predict": 220, "num_ctx": 4096}}
+               "keep_alive": "10m", "options": {"temperature": 0, "num_predict": 64 if compact else 220, "num_ctx": 4096}}
+    # Reserve the live token budget for the question, as in the local review path.
+    if session["model"] == "qwen3:0.6b":
+        payload["think"] = False
     request = urllib.request.Request(OLLAMA + "/api/chat", data=json.dumps(payload).encode(),
                                      headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         item = json.load(response)
     if not isinstance(item, dict) or not isinstance(item.get("message"), dict) or item.get("error") or item.get("done_reason") == "length":
         raise RuntimeError("Model could not finish a grounded question; retry your answer")
-    result = validate_question(item.get("message", {}).get("content", ""), sources, category)
+    raw = item["message"].get("content")
+    if not isinstance(raw, str):
+        raise ValueError("Missing model question")
+    if compact:
+        record = json.loads(raw)
+        if isinstance(record, dict) and set(record) == {"question"}:
+            raw = json.dumps(dict(record, kind="grounded", source_ids=[s['id'] for s in sources]))
+    return check_model_question(session, answer, focus, category, sources, raw)
+
+
+def check_model_question(session, answer, focus, category, sources, raw):
+    result = validate_question(raw, sources, category)
+    case = practice_cases.select(session, focus) if category == 'technical' else None
+    if case and not case.covers(result['content']):
+        raise ValueError("Question lost the job-specific practice case")
+    if case:
+        level = experience.depth(session, answer)
+        if not re.search(practice_cases.COMPETENCIES[level][1], result['content'], re.I):
+            raise ValueError("Question missed the requested level")
+        if not case.safe_intent(result['content'], level):
+            raise ValueError("Question changes the purpose of the exercise")
+        # A matching topic alone does not prevent a leading question.
+        if case.supplies_answer(result['content']):
+            raise ValueError("Question gives away the reference answer")
+        result["knowledge"] = case.reference(level)
     required = {s['id'] for s in excerpts(session['job_description'], focus)}
     if (not term_pattern(focus['term']).search(result['content']) or
             not required.issubset(s['id'] for s in result['sources'])):
@@ -174,15 +233,36 @@ def grounded_question(session, answer, timeout=180):
     if any(row['denied'] and term_pattern(row['term']).search(result['content'])
            for row in coverage(session, role_plan(session), answer)):
         raise ValueError('Question revisits a skill the candidate has already declined')
+    if session.get("experience_plan"):
+        result["depth"] = experience.depth(session, answer)
     return result
 
 
-def voice_question(session, answer):
+def voice_question(session, answer, prepared=None):
     # Never queue a live turn behind another local inference. A failed
     # connection only affects this interview and survives a page reload.
+    category = session['question_plan'][session['question_count']]
     if (planned_probe(session, answer) or session['messages'][-1].get('probe')
-            or session['question_plan'][session['question_count']] == 'hr'):
+            or category == 'hr' or (session.get('experience_plan') and
+            (category == 'scenario' or experience.probe_for(session, answer)))):
         return quick_question(session, answer)
+    if prepared and session.get('experience_plan') and not session.get('_retry_repeated_question'):
+        if (clarification(session, answer) or OBSERVER.search(answer) or DECLINE.search(answer)
+                or UNSAFE.search(answer) or UNSAFE.search(session['job_description'])):
+            return quick_question(session, answer)
+        focus = select_focus(session, role_plan(session), answer)
+        if not focus:
+            return quick_question(session, answer)
+        draft = prepared.take(session)
+        if (draft and draft[1] == experience.depth(session, answer)
+                and focus == select_focus(session, role_plan(session), '')):
+            sources = excerpts(session['job_description'], focus)
+            raw = json.dumps(dict(question=draft[0], kind='grounded', source_ids=[s['id'] for s in sources]))
+            try:
+                validated = check_model_question(session, answer, focus, category, sources, raw)
+                return dict(validated, generation_method='prepared_model')
+            except ValueError:
+                pass  # Topic changed or is no longer supported. Try the actual answer.
     recovery = {}
     if session.get('_retry_repeated_question'):
         recovery['fallback_reason'] = 'repetition'
@@ -246,6 +326,8 @@ def model_messages(session, answer):
 def ollama_stream(model, messages):
     payload = {"model": model, "messages": messages, "stream": True, "keep_alive": "2m",
                "options": {"temperature": 0.2, "num_predict": 120, "num_ctx": 4096}}
+    if model == "qwen3:0.6b":
+        payload["think"] = False
     request = urllib.request.Request(OLLAMA + "/api/chat", data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
     done = False
     with urllib.request.urlopen(request, timeout=180) as response:
@@ -265,7 +347,8 @@ def ollama_stream(model, messages):
         raise RuntimeError("Model stream ended before completion")
 
 
-def generate_answer_events(store, identifier, answer, provider=ollama_stream, grounded_provider=grounded_question):
+def generate_answer_events(store, identifier, answer, provider=ollama_stream, grounded_provider=grounded_question,
+                           *, search=None):
     if not isinstance(answer, str) or not answer.strip() or len(answer) > 3000:
         raise ValueError("Answer must contain 1–3000 characters")
     session = store.get(identifier)
@@ -273,12 +356,19 @@ def generate_answer_events(store, identifier, answer, provider=ollama_stream, gr
         raise ValueError("Interview is already complete")
     answer = answer.strip()
     metadata = {}
+    reply = {"role": "user", "content": answer}
+    probe = None
+    if session.get("experience_plan") and session.get("question_plan"):
+        reply["assessment"], probe = interview_controller.plan_turn(session, answer, search=search)
     if session["question_count"] >= session["question_limit"]:
         response = "Thank you. The interview is complete. Your answers are saved for human review."
         yield {"type": "delta", "text": response}
         session["status"] = "completed"
     elif session.get("question_plan"):
-        metadata = grounded_provider(session, answer)
+        metadata = probe or grounded_provider(session, answer)
+        if session.get("experience_plan") and "depth" not in metadata:
+            metadata["depth"] = (session["messages"][-1].get("depth") if metadata.get("probe")
+                                 else experience.depth(session, answer))
         response = metadata["content"]
         yield {"type": "delta", "text": response}
         session["question_count"] += 1
@@ -309,17 +399,23 @@ def generate_answer_events(store, identifier, answer, provider=ollama_stream, gr
                 response.lstrip('\"\''), re.IGNORECASE):
             raise RuntimeError("Model did not return an interview question; retry your answer")
         session["question_count"] += 1
-    session["messages"].extend([{"role": "user", "content": answer}, {"role": "assistant", "content": response, **metadata}])
+    if "assessment" in reply and session["status"] == "active":
+        actual = ("clarify" if metadata.get("probe") == "clarification" else
+                  "follow_up" if metadata.get("probe") else "next")
+        reply["assessment"].update(action=actual, next_category=metadata["category"],
+                                   next_depth=metadata.get("depth"))
+    session["messages"].extend([reply, {"role": "assistant", "content": response, **metadata}])
     store.put(session)
     yield {"type": "done", "session": session}
 
 
-def answer_events(store, identifier, answer, provider=ollama_stream, grounded_provider=None, **options):
+def answer_events(store, identifier, answer, provider=ollama_stream, grounded_provider=None, *, search=None, **options):
     # Older HTTP clients may omit the question mode. Keep their live model
     # attempts bounded while permitting longer offline evaluation runs.
     if grounded_provider is None:
         grounded_provider = voice_question if options.get('require_identity') else grounded_question
-    yield from reliable_answer_events(store, identifier, answer, generate_answer_events, provider, grounded_provider, **options)
+    generate = partial(generate_answer_events, search=search)
+    yield from reliable_answer_events(store, identifier, answer, generate, provider, grounded_provider, **options)
 
 
 def report(session):
@@ -332,8 +428,17 @@ def report(session):
                              "probe": question.get("probe"), "clarifies": question.get("clarifies"),
                              "method": question.get("generation_method"),
                              "sources": question.get("sources", [])})
+            if session.get("experience_plan"):
+                evidence[-1]["depth"] = question.get("depth")
+                if question.get("knowledge"):
+                    evidence[-1]["knowledge"] = question["knowledge"]
+                if message.get("assessment"):
+                    evidence[-1]["assessment"] = message["assessment"]
+    summary = review(session, evidence)
+    if session.get("experience_plan"):
+        summary["growth"] = experience.growth_review(session, evidence)
     return {"session_id": session["id"], "role": session["role"], "status": session["status"],
-            "answered_questions": len(evidence), "evidence": evidence, "review": review(session, evidence),
+            "answered_questions": len(evidence), "evidence": evidence, "review": summary,
             "review_note": "Recorded answers for human review. No automated competency score or hiring recommendation.",
             "model": session["model"]}
 
@@ -343,6 +448,18 @@ def handler_class(store, voice=None):
     generation_lock = threading.Lock()
     document_slots = threading.BoundedSemaphore(2)
     voice = voice or VoiceRuntime()
+    prepared = model_questions.PreparedQuestion(MODEL_SLOT)
+    search = semantic_review.ReferenceSearch()
+
+    def prepare_next(session):
+        if session.get("question_mode") == "model" and session["status"] == "active":
+            search.warm(session["messages"][-1].get("knowledge", {}).get("key"))
+        if (session.get('question_mode') == 'model' and session.get('experience_plan')
+                and session['model'] in second_read.MODELS and session['status'] == 'active'
+                and session['question_count'] < session['question_limit']
+                and not session.get('pending_turn') and not session['messages'][-1].get('probe')
+                and session['question_plan'][session['question_count']] in ('technical', 'behavioral')):
+            prepared.start(session, grounded_question)
 
     class Handler(BaseHTTPRequestHandler):
         sessions = store
@@ -397,7 +514,7 @@ def handler_class(store, voice=None):
                     self.send_header("Content-Length", str(len(body)))
                     self.end_headers()
                     self.wfile.write(body)
-                elif path in {"/interviewer.js", "/interviewer.css", "/voice.js"}:
+                elif path in {"/interviewer.js", "/interviewer.css", "/voice.js", "/caption-worklet.js"}:
                     body = (ROOT / "frontend" / path[1:]).read_bytes()
                     self.send_response(200)
                     self.send_header("Content-Type", "text/javascript; charset=utf-8" if path.endswith(".js") else "text/css; charset=utf-8")
@@ -432,6 +549,7 @@ def handler_class(store, voice=None):
                     if identifier in active_sessions:
                         raise TurnConflict("An answer is processing. Try again after it finishes.")
                     self.sessions.delete(identifier, int(version[1]))
+                    prepared.discard(identifier)
                 self.json_response(200, {"deleted": True})
             except KeyError:
                 self.json_response(404, {"error":"Interview not found"})
@@ -486,6 +604,11 @@ def handler_class(store, voice=None):
                 data = json.loads(self.read_body(length))
                 if not isinstance(data, dict):
                     raise ValueError("Expected a JSON object")
+                if self.path == "/api/voice/prepare":
+                    if isinstance(voice, VoiceRuntime):
+                        voice.prepare()
+                    self.json_response(202, {"accepted": True})
+                    return
                 if self.path == "/api/voice/speak":
                     body = voice.speak(data.get("text"))
                     self.send_response(200)
@@ -500,7 +623,7 @@ def handler_class(store, voice=None):
                             voice.warm_recognition()
                         except Exception:
                             self.log_error("Speech warmup failed; transcription will retry")
-                    # Pre-render one likely guided prompt during playback. The
+                    # Pre-render one likely prompt during playback. The
                     # actual answer still determines the question at submission.
                     if isinstance(data.get('prepare'), str) and isinstance(voice, VoiceRuntime):
                         try:
@@ -508,18 +631,34 @@ def handler_class(store, voice=None):
                             if (current.get('question_plan') and current['status'] == 'active'
                                     and current['messages'][-1]['content'] == data['text']
                                     and current['question_count'] < current['question_limit']):
-                                voice.speak(quick_question(current, '')['content'])
+                                if (current.get('question_mode') == 'model'
+                                        and current['question_plan'][current['question_count']] in ('technical', 'behavioral')):
+                                    prepared.prepare_audio(current, voice.prefetch)
+                                else:
+                                    voice.prefetch(anticipated_question(current))
                         except Exception:
-                            self.log_error("Skipping optional guided speech preparation")
+                            self.log_error("Skipping optional speech preparation")
                     return
                 if self.path == "/api/sessions":
                     if not isinstance(data.get("resume"), str) or not isinstance(data.get("job_description"), str) or not data["resume"].strip() or not data["job_description"].strip():
                         raise ValueError("Resume and job description are required for a new interview")
-                    session = create_session(data)
+                    session = create_session(data, require_profile=True)
                     self.sessions.put(session)
                     self.json_response(201, session)
+                    prepare_next(session)
                     return
                 parts = self.path.strip("/").split("/")
+                if len(parts) == 4 and parts[:2] == ["api", "sessions"] and parts[3] == "second-read":
+                    current = self.sessions.get(parts[2])
+                    if not MODEL_SLOT.acquire(blocking=False):
+                        self.json_response(409, {"error": "The local model is busy. Try again shortly."})
+                        return
+                    try:
+                        check = second_read.evaluate(report(current), data.get("question_number"), OLLAMA)
+                    finally:
+                        MODEL_SLOT.release()
+                    self.json_response(200, check)
+                    return
                 if len(parts) != 4 or parts[:2] != ["api", "sessions"] or parts[3] != "answer":
                     self.json_response(404, {"error": "Not found"})
                     return
@@ -538,7 +677,8 @@ def handler_class(store, voice=None):
                     if mode == 'quick':
                         options['grounded_provider'] = quick_question
                     elif mode == 'model':
-                        options['grounded_provider'] = voice_question
+                        options['grounded_provider'] = lambda s, a: voice_question(s, a, prepared)
+                        options['search'] = search
                     if mode in ('quick','model'):
                         options['voice_mode'] = mode
                     events = answer_events(self.sessions, parts[2], data.get("answer"), request_id=data.get("request_id"), expected_turn=data.get("turn_id"), expected_version=data.get("version"), require_identity=True, **options)
@@ -553,7 +693,9 @@ def handler_class(store, voice=None):
                         for event in events:
                             self.wfile.write((json.dumps(event) + "\n").encode())
                             self.wfile.flush()
-                    except (BrokenPipeError, ConnectionResetError):
+                            if event['type'] == 'done':
+                                prepare_next(event['session'])
+                    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                         events.close()
                     except Exception:
                         self.wfile.write(b'{"type":"error","error":"Could not prepare the next question. Retry the saved answer."}\n')
@@ -562,6 +704,9 @@ def handler_class(store, voice=None):
                         active_sessions.discard(parts[2])
             except TurnConflict as error:
                 self.json_response(409, {"error": str(error)})
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                # The browser cancelled playback or left during generation.
+                return
             except KeyError:
                 self.json_response(404, {"error": "Interview not found"})
             except (ValueError, json.JSONDecodeError) as error:

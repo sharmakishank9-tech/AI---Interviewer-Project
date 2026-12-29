@@ -1,0 +1,1022 @@
+[
+  {
+    "id": "FS01",
+    "level": "beginner",
+    "domain": "Volunteer directory",
+    "job_description": "Build Vue forms and Flask endpoints for a volunteer directory. Store verified contact details in SQLite and help the support team reproduce registration errors. Cover validation in browser and API tests.",
+    "resume": "I built the volunteer registration form and its Flask endpoint.",
+    "question": "How did you keep empty names out of the directory when someone bypassed the form?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I trimmed the name in Flask and rejected an empty value. A direct POST with spaces got a 400 and created no row.",
+        "proposed": "next",
+        "rationale": "The server check and direct request address the bypass."
+      },
+      {
+        "type": "incomplete",
+        "text": "We added validation to the registration page.",
+        "proposed": "follow_up",
+        "rationale": "Where is the rule enforced outside the browser?"
+      },
+      {
+        "type": "misleading",
+        "text": "I tested the required HTML field in Chrome, so even direct requests cannot save blank names.",
+        "proposed": "follow_up",
+        "rationale": "Ask what happens when the client sends a request without loading HTML."
+      },
+      {
+        "type": "contradictory",
+        "text": "I only observed the volunteer registration work. A teammate wrote both the page and endpoint.",
+        "proposed": "clarify",
+        "rationale": "Reconcile claimed implementation with observing only."
+      }
+    ]
+  },
+  {
+    "id": "FS02",
+    "level": "beginner",
+    "domain": "Library search",
+    "job_description": "Maintain a React search box and a Node.js catalogue API. Handle delayed responses over mobile connections, show loading and empty states and test multi-word book searches with a mentor.",
+    "resume": "I implemented live catalogue search in React.",
+    "question": "When an earlier search finished last, how did you keep the latest results on screen?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "Each request got a sequence number. I ignored stale responses and replayed two requests in reverse completion order to check the list.",
+        "proposed": "next",
+        "rationale": "Request identity and the reverse-order check address the race."
+      },
+      {
+        "type": "incomplete",
+        "text": "I changed how the search box handles requests, but the tests are still pending.",
+        "proposed": "follow_up",
+        "rationale": "Ask how a stale response would be recognised."
+      },
+      {
+        "type": "misleading",
+        "text": "Debouncing waits a bit before sending, which guarantees responses come back in the same order.",
+        "proposed": "follow_up",
+        "rationale": "Probe two overlapping requests separated by more than the debounce delay."
+      },
+      {
+        "type": "contradictory",
+        "text": "React is new to me. I have never used React, including on the catalogue.",
+        "proposed": "clarify",
+        "rationale": "Clarify the React implementation claim without assuming dishonesty."
+      }
+    ]
+  },
+  {
+    "id": "FS03",
+    "level": "beginner",
+    "domain": "Student scheduler",
+    "job_description": "Support an Angular class calendar backed by Django and PostgreSQL. Implement enrolment date forms, keep date-only fields consistent across time zones and add regression cases for international students.",
+    "resume": "I owned the enrolment calendar date fix.",
+    "question": "How did you prevent a selected class date from moving back one day for students overseas?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I sent a calendar date as YYYY-MM-DD and stored it in a date column. The same date came back on browsers in Tokyo and Seattle.",
+        "proposed": "next",
+        "rationale": "The date representation and cross-zone observation answer the question."
+      },
+      {
+        "type": "incomplete",
+        "text": "We made all the dates consistent across the stack.",
+        "proposed": "follow_up",
+        "rationale": "Ask for the precise value sent between browser and server."
+      },
+      {
+        "type": "misleading",
+        "text": "I converted local midnight to UTC and always kept the first ten characters. That keeps every local date unchanged.",
+        "proposed": "follow_up",
+        "rationale": "Ask for the UTC date produced in a positive offset zone."
+      },
+      {
+        "type": "contradictory",
+        "text": "The enrolment calendar fix belonged entirely to my mentor. I only watched the date changes.",
+        "proposed": "clarify",
+        "rationale": "Clarify who owned the calendar change."
+      }
+    ]
+  },
+  {
+    "id": "FS04",
+    "level": "beginner",
+    "domain": "Café ordering",
+    "job_description": "Develop a Svelte menu and Express order service for cafés. Calculate basket totals in integer minor units, load current prices from the catalogue and test orders with changed quantities.",
+    "resume": "I wrote all the basket pricing code in Express.",
+    "question": "How did your service handle a client that sent the wrong item price?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "The service used the item ID to fetch the catalogue price and multiplied by quantity. I sent a one-cent price and the stored total still matched the menu.",
+        "proposed": "next",
+        "rationale": "The source of truth and altered-price example are explicit."
+      },
+      {
+        "type": "incomplete",
+        "text": "I added checks before saving the order.",
+        "proposed": "follow_up",
+        "rationale": "Which price does the service trust?"
+      },
+      {
+        "type": "misleading",
+        "text": "The total is in a read-only field, so a client cannot change what Express receives.",
+        "proposed": "follow_up",
+        "rationale": "Ask how the server handles a request outside the form."
+      },
+      {
+        "type": "contradictory",
+        "text": "I worked on the menu colours. I did not implement basket pricing at all.",
+        "proposed": "clarify",
+        "rationale": "Reconcile the pricing responsibility with the résumé."
+      }
+    ]
+  },
+  {
+    "id": "FS05",
+    "level": "beginner",
+    "domain": "Community noticeboard",
+    "job_description": "Implement a Django noticeboard with server-rendered templates and a small JavaScript composer. Preserve plain text, including angle brackets, in previews and published posts. Add display tests for pasted messages.",
+    "resume": "I built the noticeboard preview and publishing views.",
+    "question": "How did you make a literal less-than sign and a sample HTML tag appear as text in both views?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I used textContent for the preview and template escaping for the saved view. Both showed the literal tag in my browser check.",
+        "proposed": "next",
+        "rationale": "Both rendering paths and a check are covered."
+      },
+      {
+        "type": "incomplete",
+        "text": "The preview uses textContent. I have not looked at the published view yet.",
+        "proposed": "follow_up",
+        "rationale": "Ask about the second rendering path."
+      },
+      {
+        "type": "misleading",
+        "text": "I stored the original string in the database, which means the browser must display it as plain text even with innerHTML.",
+        "proposed": "follow_up",
+        "rationale": "Probe the distinction between storage and rendering."
+      },
+      {
+        "type": "contradictory",
+        "text": "I was just an observer on the noticeboard preview and publishing views, with no code contributions.",
+        "proposed": "clarify",
+        "rationale": "Ask what involvement the stated build responsibility describes."
+      }
+    ]
+  },
+  {
+    "id": "FS06",
+    "level": "beginner",
+    "domain": "Photo club",
+    "job_description": "Build a Next.js photo gallery and maintain a Python image service. Display upload progress, preserve captions after failures and distinguish rejected files from successful uploads in the activity feed.",
+    "resume": "I implemented the gallery upload status component.",
+    "question": "How did the gallery tell a rejected upload from a successful one?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I checked response.ok before showing success. A simulated 413 kept the caption and showed a size warning, while a 201 added the photo.",
+        "proposed": "next",
+        "rationale": "Contrasting status paths and visible outcomes are concrete."
+      },
+      {
+        "type": "incomplete",
+        "text": "We show a warning if an upload fails.",
+        "proposed": "follow_up",
+        "rationale": "How does the component recognise a rejection?"
+      },
+      {
+        "type": "misleading",
+        "text": "Fetch only resolves for successful uploads. I verified the success path, so the catch block covers all server errors.",
+        "proposed": "follow_up",
+        "rationale": "Ask how fetch behaves for an HTTP error response."
+      },
+      {
+        "type": "contradictory",
+        "text": "My role was limited to watching the gallery upload status demo. I never wrote that component.",
+        "proposed": "clarify",
+        "rationale": "Resolve the scope of the implementation claim."
+      }
+    ]
+  },
+  {
+    "id": "FS07",
+    "level": "beginner",
+    "domain": "Local theatre",
+    "job_description": "Extend a Laravel ticket site with Vue seat lists. Build accessible form fields, expose validation errors to keyboard users and write controller tests for invalid booking requests.",
+    "resume": "I designed the booking error experience in Vue.",
+    "question": "How did keyboard users find the invalid field and its error after a rejected booking?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I moved focus to the first invalid field and linked its explanation with aria-describedby. I confirmed the message with a keyboard and screen reader.",
+        "proposed": "next",
+        "rationale": "Both navigation and accessible error association are addressed."
+      },
+      {
+        "type": "incomplete",
+        "text": "We added a message at the top of the page.",
+        "proposed": "follow_up",
+        "rationale": "Ask how focus or navigation connects the message to the field."
+      },
+      {
+        "type": "misleading",
+        "text": "I coloured the field red and checked the CSS. The colour change automatically moves keyboard focus there.",
+        "proposed": "follow_up",
+        "rationale": "Probe the actual focus behaviour after submission."
+      },
+      {
+        "type": "contradictory",
+        "text": "I have no hands-on experience with Vue. Someone else designed every booking error state.",
+        "proposed": "clarify",
+        "rationale": "Clarify the listed Vue design work."
+      }
+    ]
+  },
+  {
+    "id": "FS08",
+    "level": "beginner",
+    "domain": "Parcel tracker",
+    "job_description": "Work on a TypeScript parcel tracker, a Spring Boot API and a relational shipment store. Present loading, missing parcel and service outage states separately. Maintain integration tests for delivery lookups.",
+    "resume": "I developed the Spring Boot parcel lookup and results screen.",
+    "question": "How did your UI distinguish a missing parcel from an outage?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "A 404 showed no matching parcel. A 503 or lost connection showed a retry option. I exercised both responses and an offline browser.",
+        "proposed": "next",
+        "rationale": "The mapping distinguishes absence from failure."
+      },
+      {
+        "type": "incomplete",
+        "text": "I implemented error handling for the lookup page.",
+        "proposed": "follow_up",
+        "rationale": "Ask which errors lead to which state."
+      },
+      {
+        "type": "misleading",
+        "text": "I mapped all non-200 responses to missing parcel because the HTTP status proves there was no record.",
+        "proposed": "follow_up",
+        "rationale": "Probe whether a failed service can establish absence."
+      },
+      {
+        "type": "contradictory",
+        "text": "I never worked with Spring Boot on the parcel tracker or elsewhere. My part was styling the footer.",
+        "proposed": "clarify",
+        "rationale": "Check which part of the listed lookup was actually theirs."
+      }
+    ]
+  },
+  {
+    "id": "FS09",
+    "level": "beginner",
+    "domain": "Garden inventory",
+    "job_description": "Create a small inventory dashboard using React, FastAPI and SQL. Show all seed varieties including those without stock movements. Maintain fixtures for empty stores and seasonal restocking.",
+    "resume": "I implemented the stock movement summary query.",
+    "question": "How did you make a variety with no movements appear with a zero count?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I started from varieties, left joined movements and counted the movement ID. My untouched variety returned zero.",
+        "proposed": "next",
+        "rationale": "The retained side and nullable count handle the empty case."
+      },
+      {
+        "type": "incomplete",
+        "text": "I joined the two tables and grouped by variety.",
+        "proposed": "follow_up",
+        "rationale": "Which join and counting expression preserve empty varieties?"
+      },
+      {
+        "type": "misleading",
+        "text": "My inner join keeps all varieties and COUNT(*) returns zero for a missing row.",
+        "proposed": "follow_up",
+        "rationale": "Probe what happens to an unmatched parent in an inner join."
+      },
+      {
+        "type": "contradictory",
+        "text": "I did not implement the stock movement summary query. I only updated the chart labels.",
+        "proposed": "clarify",
+        "rationale": "Clarify the discrepancy about query ownership."
+      }
+    ]
+  },
+  {
+    "id": "FS10",
+    "level": "beginner",
+    "domain": "Music lessons",
+    "job_description": "Maintain a Rails lesson portal and JavaScript practice log. Validate duration input, present clear correction messages and preserve intentional zero-minute entries when importing lessons from JSON.",
+    "resume": "I owned the practice log duration importer.",
+    "question": "How did you distinguish zero minutes from an absent duration?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I checked for a missing key or null before validating the number. Zero was stored and a missing field produced an error in my import test.",
+        "proposed": "next",
+        "rationale": "The boundary conditions are distinct."
+      },
+      {
+        "type": "incomplete",
+        "text": "We normalised the values before the import.",
+        "proposed": "follow_up",
+        "rationale": "Ask for the rule applied to a zero value."
+      },
+      {
+        "type": "misleading",
+        "text": "I used a JavaScript truthiness check for duration. Zero is a number so it always passes that check.",
+        "proposed": "follow_up",
+        "rationale": "Ask the candidate to trace a numeric zero through the branch."
+      },
+      {
+        "type": "contradictory",
+        "text": "I only assisted with practice log documentation. I had no responsibility for the duration importer.",
+        "proposed": "clarify",
+        "rationale": "Check whether ownership referred to documentation or implementation."
+      }
+    ]
+  },
+  {
+    "id": "FS11",
+    "level": "intermediate",
+    "domain": "Clinic appointments",
+    "job_description": "Own React scheduling screens, a Java appointment API and PostgreSQL transactions. Prevent double booking under simultaneous requests and expose conflicts clearly to reception staff. Reproduce races in integration tests.",
+    "resume": "I implemented the appointment reservation transaction in Java.",
+    "question": "How did you stop two receptionists booking the same free slot at once?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I used a unique slot constraint and mapped the losing insert to a conflict. A two-client test returned one booking and one conflict.",
+        "proposed": "next",
+        "rationale": "The database invariant and concurrent outcome address the race."
+      },
+      {
+        "type": "incomplete",
+        "text": "The team put the booking operation in a transaction.",
+        "proposed": "follow_up",
+        "rationale": "Ask what prevents two transactions from seeing the same availability."
+      },
+      {
+        "type": "misleading",
+        "text": "I checked that the slot was free before writing it. Under read committed that check alone rules out a race.",
+        "proposed": "follow_up",
+        "rationale": "Ask what both transactions can read before either insert commits."
+      },
+      {
+        "type": "contradictory",
+        "text": "I have never used Java and only handled the schedule layout. I had no role in the reservation transaction.",
+        "proposed": "clarify",
+        "rationale": "Clarify the Java transaction contribution."
+      }
+    ]
+  },
+  {
+    "id": "FS12",
+    "level": "intermediate",
+    "domain": "Courier dashboard",
+    "job_description": "Develop a Vue dispatch dashboard and a Go service that pages through live deliveries. Maintain cursor pagination, stable sort order and PostgreSQL indexes. Validate equal timestamps and newly inserted deliveries.",
+    "resume": "I designed delivery pagination in Go.",
+    "question": "How did you avoid losing deliveries when multiple records shared a timestamp at a page boundary?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I ordered by timestamp and unique ID, carried both in the cursor and used a strict tuple comparison. A page of tied times returned every ID once.",
+        "proposed": "next",
+        "rationale": "Ordering and cursor comparison agree under ties."
+      },
+      {
+        "type": "incomplete",
+        "text": "We switched away from offsets to a cursor.",
+        "proposed": "follow_up",
+        "rationale": "What data does the cursor contain when times tie?"
+      },
+      {
+        "type": "misleading",
+        "text": "The cursor only needs the timestamp. Asking for strictly later timestamps guarantees every tied row appears once.",
+        "proposed": "follow_up",
+        "rationale": "Trace a timestamp group split across pages."
+      },
+      {
+        "type": "contradictory",
+        "text": "I designed the dashboard icons. I have never worked with Go or the delivery pagination logic.",
+        "proposed": "clarify",
+        "rationale": "Clarify the listed Go design responsibility."
+      }
+    ]
+  },
+  {
+    "id": "FS13",
+    "level": "intermediate",
+    "domain": "Warehouse scans",
+    "job_description": "Maintain a mobile React scanner and Kotlin inventory API. Support offline scans, retry uploads after reconnection and reconcile inventory against a durable event log. Keep legitimate repeat scans of the same item.",
+    "resume": "I built offline inventory replay in Kotlin.",
+    "question": "How did the server distinguish a retried upload from a new scan of the same item?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "Each physical scan got a persistent event ID. I saved that ID with the stock change in one transaction. Replaying it counted once, while a second scan got a new ID.",
+        "proposed": "next",
+        "rationale": "The ID scope and atomic update distinguish retries."
+      },
+      {
+        "type": "incomplete",
+        "text": "I added deduplication to the upload endpoint.",
+        "proposed": "follow_up",
+        "rationale": "Ask how the identifier is chosen and persisted."
+      },
+      {
+        "type": "misleading",
+        "text": "We deduplicate by product barcode forever. I tested duplicate uploads, so later legitimate scans still count.",
+        "proposed": "follow_up",
+        "rationale": "Probe a second physical scan of the same barcode."
+      },
+      {
+        "type": "contradictory",
+        "text": "My only job was the scanner layout. I didn't build offline inventory replay.",
+        "proposed": "clarify",
+        "rationale": "Clarify which replay work was personally implemented."
+      }
+    ]
+  },
+  {
+    "id": "FS14",
+    "level": "intermediate",
+    "domain": "Publishing workflow",
+    "job_description": "Build a collaborative article editor in Angular and a .NET API. Handle concurrent draft edits, preserve unsaved text and surface version conflicts. Write multi-tab tests for the editorial team.",
+    "resume": "I implemented draft conflict detection on the publishing API.",
+    "question": "How did you prevent an older tab overwriting a newer saved draft?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I sent the loaded version with each save and used a conditional update that incremented it. A stale version returned a conflict and the editor retained its text.",
+        "proposed": "next",
+        "rationale": "Atomic version comparison and recovery are explained."
+      },
+      {
+        "type": "incomplete",
+        "text": "I put a version field on the document.",
+        "proposed": "follow_up",
+        "rationale": "How does a save use the version to refuse stale writes?"
+      },
+      {
+        "type": "misleading",
+        "text": "I fetched the newest version immediately before each unconditional save. That removes every possible race between tabs.",
+        "proposed": "follow_up",
+        "rationale": "Ask about a concurrent write between that fetch and save."
+      },
+      {
+        "type": "contradictory",
+        "text": "I only observed the draft conflict work. My own change was to the font picker.",
+        "proposed": "clarify",
+        "rationale": "Clarify involvement in draft conflict detection."
+      }
+    ]
+  },
+  {
+    "id": "FS15",
+    "level": "intermediate",
+    "domain": "Research portal",
+    "job_description": "Develop React filters and a Python reporting API for research teams. Profile SQL traffic, reduce repeated lookups and preserve report contents across large data sets. Provide evidence for performance claims.",
+    "resume": "I led the report query optimisation in Python.",
+    "question": "What showed that your change eliminated per-row lookups as the report grew?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I bulk loaded authors and counted SQL statements on 10 and 500 rows. Both used two queries and returned the same values as the old report.",
+        "proposed": "next",
+        "rationale": "Scaling evidence and correctness checks support the claim."
+      },
+      {
+        "type": "incomplete",
+        "text": "I optimised the query and response time improved.",
+        "proposed": "follow_up",
+        "rationale": "Ask about query counts at different row counts."
+      },
+      {
+        "type": "misleading",
+        "text": "The page loaded quickly for one record, proving the number of database calls is constant for any report size.",
+        "proposed": "follow_up",
+        "rationale": "Probe whether a one-row trial tests growth."
+      },
+      {
+        "type": "contradictory",
+        "text": "I never worked on Python reports. I just watched the optimisation demo and filed its slides.",
+        "proposed": "clarify",
+        "rationale": "Reconcile the leadership claim with the observer account."
+      }
+    ]
+  },
+  {
+    "id": "FS16",
+    "level": "intermediate",
+    "domain": "Course marketplace",
+    "job_description": "Deliver a Nuxt catalogue and Node.js subscription service. Process payment notifications that can arrive out of order. Keep course access consistent with the latest subscription state and support reconciliation after outages.",
+    "resume": "I designed the subscription notification handler in Node.js.",
+    "question": "How did you stop an old activation event reopening a cancelled subscription?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I applied an event only if its subscription revision exceeded the stored one in the same write. Replaying activation after a newer cancellation kept access closed.",
+        "proposed": "next",
+        "rationale": "Ordering and replay evidence address stale events."
+      },
+      {
+        "type": "incomplete",
+        "text": "Our handler keeps a history of incoming events.",
+        "proposed": "follow_up",
+        "rationale": "Ask how history changes the acceptance decision."
+      },
+      {
+        "type": "misleading",
+        "text": "I filtered duplicate event IDs. That guarantees a distinct older activation can never replace a cancellation.",
+        "proposed": "follow_up",
+        "rationale": "Probe the difference between duplicate identity and revision order."
+      },
+      {
+        "type": "contradictory",
+        "text": "I have never used Node.js. I only prepared subscription illustrations and had no handler duties.",
+        "proposed": "clarify",
+        "rationale": "Check how the résumé description relates to the work."
+      }
+    ]
+  },
+  {
+    "id": "FS17",
+    "level": "intermediate",
+    "domain": "Translation editor",
+    "job_description": "Build a multilingual Svelte editor and a Ruby export service. Import UTF-8 resource files, maintain plural forms and verify round trips for punctuation and non-Latin scripts. Provide clear feedback for invalid uploads.",
+    "resume": "I built the translation export pipeline.",
+    "question": "How did you check that an export and reimport kept the translations intact?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I compared parsed keys, plural variants and Unicode values after a round trip. A Japanese string with quotes caught an escaping bug before the final run passed.",
+        "proposed": "next",
+        "rationale": "The comparison checks the actual content."
+      },
+      {
+        "type": "incomplete",
+        "text": "We added export tests to continuous integration.",
+        "proposed": "follow_up",
+        "rationale": "Which values are compared after reimport?"
+      },
+      {
+        "type": "misleading",
+        "text": "I compared the byte lengths of the two files. Equal sizes prove all the translated text is identical.",
+        "proposed": "follow_up",
+        "rationale": "Ask about replacing a character with another of equal encoded length."
+      },
+      {
+        "type": "contradictory",
+        "text": "I only shadowed the translation export project. I wrote nothing in that pipeline.",
+        "proposed": "clarify",
+        "rationale": "Resolve the stated build role."
+      }
+    ]
+  },
+  {
+    "id": "FS18",
+    "level": "intermediate",
+    "domain": "Support inbox",
+    "job_description": "Maintain a React support inbox and an Elixir messaging service. Reconnect live threads after a network break, avoid duplicated messages and backfill missed replies from the server. Exercise reconnect races with a test harness.",
+    "resume": "I implemented inbox recovery after disconnections.",
+    "question": "How did you recover messages sent during a disconnect without showing duplicates?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I resumed from the last acknowledged sequence and merged the replay with live messages by message ID. My disconnect test recovered two missed replies and showed an overlapping reply once.",
+        "proposed": "next",
+        "rationale": "Both gaps and replay overlap are handled."
+      },
+      {
+        "type": "incomplete",
+        "text": "The client reconnects and requests the latest messages.",
+        "proposed": "follow_up",
+        "rationale": "How are replayed and live copies matched?"
+      },
+      {
+        "type": "misleading",
+        "text": "We open a new socket after each break. A new connection automatically replays every missed application message exactly once.",
+        "proposed": "follow_up",
+        "rationale": "Ask where the history and resume position come from."
+      },
+      {
+        "type": "contradictory",
+        "text": "I never implemented inbox recovery. I maintained the help articles for reconnect errors.",
+        "proposed": "clarify",
+        "rationale": "Clarify the difference between support and implementation."
+      }
+    ]
+  },
+  {
+    "id": "FS19",
+    "level": "intermediate",
+    "domain": "Event mapping",
+    "job_description": "Build a TypeScript map and a Python geospatial search service. Keep viewport searches responsive, avoid stale data after panning and validate the API contract on boundary coordinates. Monitor request volume on slow devices.",
+    "resume": "I designed the map coordinate conversion in Python.",
+    "question": "How did you verify the map and the API agreed on latitude and longitude order?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I used a known landmark with unequal coordinates and asserted its position after a round trip. I also checked the raw request against the documented coordinate order.",
+        "proposed": "next",
+        "rationale": "The asymmetric fixture and contract check expose swaps."
+      },
+      {
+        "type": "incomplete",
+        "text": "I checked that a marker appeared on the map.",
+        "proposed": "follow_up",
+        "rationale": "How was the expected position established?"
+      },
+      {
+        "type": "misleading",
+        "text": "I used the point zero, zero as my only fixture. Since it appeared correctly, swapped coordinates are impossible.",
+        "proposed": "follow_up",
+        "rationale": "Probe whether swapping equal values changes the test."
+      },
+      {
+        "type": "contradictory",
+        "text": "I have no experience with Python. A GIS specialist handled all coordinate conversion without me.",
+        "proposed": "clarify",
+        "rationale": "Clarify the claimed Python design work."
+      }
+    ]
+  },
+  {
+    "id": "FS20",
+    "level": "intermediate",
+    "domain": "Document approvals",
+    "job_description": "Implement an accessible Vue approvals queue, a Java API and relational audit storage. Make approval changes and their audit records consistent. Test storage failures and give a clear result to the user.",
+    "resume": "I built the approval and audit write path in Java.",
+    "question": "What happened if the audit insert failed after the approval update?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "Both writes used one database transaction. I forced the second insert to fail and verified the approval remained pending after rollback.",
+        "proposed": "next",
+        "rationale": "Atomicity and a forced failure are demonstrated."
+      },
+      {
+        "type": "incomplete",
+        "text": "I added exception handling around the audit call.",
+        "proposed": "follow_up",
+        "rationale": "Ask what durable state remains after the exception."
+      },
+      {
+        "type": "misleading",
+        "text": "I logged the error after committing the approval. The log automatically rolls back the previously committed transaction.",
+        "proposed": "follow_up",
+        "rationale": "Probe the effect of logging after commit."
+      },
+      {
+        "type": "contradictory",
+        "text": "I didn't design or build the approval and audit write path. My only task was the queue layout.",
+        "proposed": "clarify",
+        "rationale": "Clarify the résumé claim about write ownership."
+      }
+    ]
+  },
+  {
+    "id": "FS21",
+    "level": "senior",
+    "domain": "Merchant settlement",
+    "job_description": "Lead delivery of a React settlement console and distributed ledger services. Design a reliable handoff between PostgreSQL commits and downstream notifications. Define reconciliation and recovery tests for partial failures.",
+    "resume": "I designed the settlement publication workflow.",
+    "question": "How did you survive a crash after a settlement committed but before the notification was published?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I stored an outbox entry in the settlement transaction. A relay retried pending entries and consumers tracked IDs. Killing the relay after commit still produced one downstream effect on restart.",
+        "proposed": "next",
+        "rationale": "Durable intent, repeat delivery and a fault test are covered."
+      },
+      {
+        "type": "incomplete",
+        "text": "We implemented background retries for settlement messages.",
+        "proposed": "follow_up",
+        "rationale": "Where is pending work recorded before a process dies?"
+      },
+      {
+        "type": "misleading",
+        "text": "Publishing right after commit in the same function makes the database and broker atomic. I confirmed the happy path.",
+        "proposed": "follow_up",
+        "rationale": "Probe the exact failure window between the operations."
+      },
+      {
+        "type": "contradictory",
+        "text": "I was only an observer on the settlement publication workflow. The design was entirely external.",
+        "proposed": "clarify",
+        "rationale": "Clarify whether design or observation best describes the contribution."
+      }
+    ]
+  },
+  {
+    "id": "FS22",
+    "level": "senior",
+    "domain": "Observability platform",
+    "job_description": "Own a Next.js operations console, Go telemetry services and a high-volume metrics store. Define latency objectives, aggregate distributions across replicas and explain customer impact during regional traffic shifts.",
+    "resume": "I led the fleet latency dashboard design in Go.",
+    "question": "How did you calculate a request-weighted fleet p95 when one replica handled most traffic?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I combined compatible histogram bucket counts over the same window before estimating the percentile. A replay with uneven traffic matched the raw sample within bucket precision.",
+        "proposed": "next",
+        "rationale": "The method accounts for request volume and approximation error."
+      },
+      {
+        "type": "incomplete",
+        "text": "I aggregated the replica metrics into a single chart.",
+        "proposed": "follow_up",
+        "rationale": "Ask what is combined before the percentile is calculated."
+      },
+      {
+        "type": "misleading",
+        "text": "I averaged the replicas' p95 values. With the same time window that is always the fleet p95 regardless of volume.",
+        "proposed": "follow_up",
+        "rationale": "Ask how a very quiet slow replica changes an unweighted average."
+      },
+      {
+        "type": "contradictory",
+        "text": "I never worked with Go. I only attended a review of the fleet latency dashboard and made no design decisions.",
+        "proposed": "clarify",
+        "rationale": "Clarify the leadership and Go scope."
+      }
+    ]
+  },
+  {
+    "id": "FS23",
+    "level": "senior",
+    "domain": "Retail migration",
+    "job_description": "Direct a multi-release migration of a storefront and its Python catalogue service. Support old and new clients concurrently, backfill product fields and keep a tested rollback path while reads move to the new schema.",
+    "resume": "I owned the catalogue field migration and rollback strategy.",
+    "question": "How did you keep the previous app version usable during a field rename and rollback?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I added the new column first, synchronised both fields, backfilled and compared reads. We ran the previous binary against the migrated database before retiring the old field in a later release.",
+        "proposed": "next",
+        "rationale": "Compatibility, verification and retirement order are concrete."
+      },
+      {
+        "type": "incomplete",
+        "text": "We completed the migration behind a feature flag.",
+        "proposed": "follow_up",
+        "rationale": "How could the old binary still read updated rows?"
+      },
+      {
+        "type": "misleading",
+        "text": "I renamed the column in place before rollout. Rolling back only the application automatically restores the database schema too.",
+        "proposed": "follow_up",
+        "rationale": "Probe what the old binary reads after the rename."
+      },
+      {
+        "type": "contradictory",
+        "text": "I did not own the catalogue field migration or its rollback plan. I merely watched the rollout.",
+        "proposed": "clarify",
+        "rationale": "Reconcile the ownership statement with the observer role."
+      }
+    ]
+  },
+  {
+    "id": "FS24",
+    "level": "senior",
+    "domain": "Travel reservations",
+    "job_description": "Lead a TypeScript itinerary client and a set of reservation APIs. Coordinate hotel holds and airline confirmations without a shared transaction. Design recovery for uncertain partner outcomes and make status visible to travellers.",
+    "resume": "I implemented the itinerary compensation workflow.",
+    "question": "How did you handle a flight confirmation timeout after a hotel was held, when the airline might have accepted the booking?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I marked it pending and queried the airline by stable reference. We released the hotel only on confirmed failure and escalated unresolved cases. A late success in our drill kept the hold.",
+        "proposed": "next",
+        "rationale": "The process preserves uncertain state and handles late success."
+      },
+      {
+        "type": "incomplete",
+        "text": "I introduced compensation for failed itineraries.",
+        "proposed": "follow_up",
+        "rationale": "Ask how a timeout is distinguished from a confirmed refusal."
+      },
+      {
+        "type": "misleading",
+        "text": "A timeout proves the airline rejected the booking. I immediately released the hotel and submitted a new flight reservation.",
+        "proposed": "follow_up",
+        "rationale": "Explore a delayed success and duplicate reservation."
+      },
+      {
+        "type": "contradictory",
+        "text": "I only observed the itinerary compensation project. A partner team implemented the whole workflow.",
+        "proposed": "clarify",
+        "rationale": "Clarify the implementation attribution."
+      }
+    ]
+  },
+  {
+    "id": "FS25",
+    "level": "senior",
+    "domain": "Learning analytics",
+    "job_description": "Architect a React educator dashboard, streaming event processor and SQL reporting layer. Reconcile late submissions with daily aggregates, publish corrections and define how replay affects previously displayed metrics.",
+    "resume": "I designed late-event handling for the learning dashboard.",
+    "question": "How did a submission received tomorrow change yesterday's total without double counting a replay?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I bucketed by submission time, recorded unique event IDs and recomputed affected days. Sending the same late event twice increased yesterday's total by one.",
+        "proposed": "next",
+        "rationale": "Both time assignment and duplicate handling are shown."
+      },
+      {
+        "type": "incomplete",
+        "text": "Our system reopens recent windows for late data.",
+        "proposed": "follow_up",
+        "rationale": "How does replay avoid changing the count twice?"
+      },
+      {
+        "type": "misleading",
+        "text": "I used receipt time for every event. That guarantees a late submission falls into yesterday's submission bucket.",
+        "proposed": "follow_up",
+        "rationale": "Probe the distinction between event time and arrival time."
+      },
+      {
+        "type": "contradictory",
+        "text": "I had no design role and only watched the learning dashboard late-event demonstration.",
+        "proposed": "clarify",
+        "rationale": "Clarify what the claimed design work involved."
+      }
+    ]
+  },
+  {
+    "id": "FS26",
+    "level": "senior",
+    "domain": "Fulfilment platform",
+    "job_description": "Guide a Vue warehouse client and Java fulfilment APIs through seasonal spikes. Bound background work, preserve interactive requests and tune backpressure using queue age, throughput and recovery time. Run sustained overload drills.",
+    "resume": "I led the fulfilment overload controls in Java.",
+    "question": "When incoming work consistently exceeded processing capacity, how did you keep the system recoverable?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "We capped queues and reserved capacity for interactive traffic. I shed excess background jobs with retry guidance. A sustained overload drill showed bounded memory and the queue drained after load eased.",
+        "proposed": "next",
+        "rationale": "Bounded work and recovery were demonstrated under prolonged load."
+      },
+      {
+        "type": "incomplete",
+        "text": "The team added workers and monitored the queue.",
+        "proposed": "follow_up",
+        "rationale": "What happens once maximum worker capacity is reached?"
+      },
+      {
+        "type": "misleading",
+        "text": "An unlimited queue absorbs any sustained overload without growing memory or delay. Our short burst test passed.",
+        "proposed": "follow_up",
+        "rationale": "Ask what happens to backlog over an hour of excess arrivals."
+      },
+      {
+        "type": "contradictory",
+        "text": "I have never worked with Java and was not involved in fulfilment overload decisions. I just prepared a slide.",
+        "proposed": "clarify",
+        "rationale": "Clarify the leadership and implementation record."
+      }
+    ]
+  },
+  {
+    "id": "FS27",
+    "level": "senior",
+    "domain": "Publishing infrastructure",
+    "job_description": "Own a multi-region content platform with a Next.js frontend, a Python publishing API and edge caches. Define freshness targets, compare regional observations and document recovery when invalidations arrive late.",
+    "resume": "I designed the publishing cache freshness policy.",
+    "question": "How did you bound the age of published pages when an invalidation was lost?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I set a hard expiry with no stale serving after the limit and refreshed from the source. In a lost-invalidation drill regional probes saw the new revision within the bound.",
+        "proposed": "next",
+        "rationale": "An independent expiry and regional check address the loss."
+      },
+      {
+        "type": "incomplete",
+        "text": "We implemented invalidation messages and measured normal publishing speed.",
+        "proposed": "follow_up",
+        "rationale": "Ask for the fallback when no message arrives."
+      },
+      {
+        "type": "misleading",
+        "text": "I verified the message left the publisher. That proves every edge cache discarded its copy even if delivery failed.",
+        "proposed": "follow_up",
+        "rationale": "Probe whether publisher success establishes edge receipt."
+      },
+      {
+        "type": "contradictory",
+        "text": "My activity was limited to watching the publishing cache review. The platform lead set the entire policy.",
+        "proposed": "clarify",
+        "rationale": "Reconcile the policy design claim."
+      }
+    ]
+  },
+  {
+    "id": "FS28",
+    "level": "senior",
+    "domain": "Collaborative design",
+    "job_description": "Lead a browser design editor and its real-time synchronisation backend. Define merge behaviour for concurrent edits, maintain convergence after offline work and test delivery in different orders with deterministic replicas.",
+    "resume": "I built the collaborative editor merge algorithm.",
+    "question": "What ensured two replicas converged after receiving concurrent edits to the same property in opposite orders?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I used logical timestamps with a stable writer ID to break ties. Both replicas applied the same ordering rule. Reversing delivery and duplicating an edit produced the same final value.",
+        "proposed": "next",
+        "rationale": "A deterministic conflict rule and replay test are specified."
+      },
+      {
+        "type": "incomplete",
+        "text": "We defined a last-write-wins policy.",
+        "proposed": "follow_up",
+        "rationale": "What defines last when clocks tie or deliveries differ?"
+      },
+      {
+        "type": "misleading",
+        "text": "I take the last arriving update on each client. Since both receive both messages, their final values must match.",
+        "proposed": "follow_up",
+        "rationale": "Trace opposite delivery orders with different values."
+      },
+      {
+        "type": "contradictory",
+        "text": "I did not build the collaborative editor merge algorithm. I drew the toolbar icons instead.",
+        "proposed": "clarify",
+        "rationale": "Clarify the conflicting account of merge ownership."
+      }
+    ]
+  },
+  {
+    "id": "FS29",
+    "level": "senior",
+    "domain": "Reporting infrastructure",
+    "job_description": "Lead development of a browser reporting workspace and distributed export workers. Handle worker leases, failover and safe publication of large reports to object storage. Test pauses that outlive a lease and preserve the newest accepted result.",
+    "resume": "I designed export worker failover and publication.",
+    "question": "How did you keep a paused worker from overwriting a newer report after losing its lease?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "Each lease carried a generation number. Workers wrote unique objects and the metadata store rejected stale generations at publication. I resumed the old worker and the newer pointer stayed current.",
+        "proposed": "next",
+        "rationale": "The publish boundary checks ownership and a stale writer was exercised."
+      },
+      {
+        "type": "incomplete",
+        "text": "Our workers renewed their leases regularly.",
+        "proposed": "follow_up",
+        "rationale": "What enforces ownership after renewal stops?"
+      },
+      {
+        "type": "misleading",
+        "text": "The lease expires on the coordinator, which automatically stops all code in a paused worker before it can resume.",
+        "proposed": "follow_up",
+        "rationale": "Ask which component rejects the resumed write."
+      },
+      {
+        "type": "contradictory",
+        "text": "I only assisted in export worker documentation. I never designed the failover or publication mechanism.",
+        "proposed": "clarify",
+        "rationale": "Clarify the distinction between documenting and designing."
+      }
+    ]
+  },
+  {
+    "id": "FS30",
+    "level": "senior",
+    "domain": "Fleet management",
+    "job_description": "Own a mobile web dashboard and regional vehicle APIs. Coordinate gradual releases across unreliable networks, maintain compatibility with cached clients and instrument rollback decisions by client version and request outcome.",
+    "resume": "I led the vehicle API compatibility rollout.",
+    "question": "How did you verify cached clients could still use the API while a new client rolled out?",
+    "answers": [
+      {
+        "type": "correct",
+        "text": "I replayed the previous client's contract suite against the new API, kept old fields and tracked errors by version during a canary. We rehearsed rollback with both builds connected.",
+        "proposed": "next",
+        "rationale": "A legacy contract, rollout signal and rollback check support compatibility."
+      },
+      {
+        "type": "incomplete",
+        "text": "We tested the rollout and watched error rates.",
+        "proposed": "follow_up",
+        "rationale": "Ask whether tests and error rates covered old clients separately."
+      },
+      {
+        "type": "misleading",
+        "text": "The new client's tests all passed, proving earlier cached versions cannot break when fields are removed.",
+        "proposed": "follow_up",
+        "rationale": "Ask what happens when a cached build reads a removed field."
+      },
+      {
+        "type": "contradictory",
+        "text": "I never led the vehicle API rollout. I only watched the compatibility review without participating.",
+        "proposed": "clarify",
+        "rationale": "Clarify the leadership claim."
+      }
+    ]
+  }
+]

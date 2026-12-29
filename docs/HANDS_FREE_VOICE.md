@@ -2,13 +2,27 @@
 
 Select Voice and start the interview. Allow microphone access, wait for Listening, and answer in English. After each spoken question, Cadence listens, checks the transcript, submits one answer and plays the next question or follow-up. No action is required between ordinary questions. Text mode, optional transcript review and error correction still allow manual sending.
 
+## Settings and audio checks
+
+**Settings** in the header controls the question strategy and model for voice and text. **Voice settings** in the interview stage controls audio, caption size, extra thinking time and transcript review. Changes apply immediately. When browser storage is available, caption size, playback speed, thinking time and transcript review persist across reloads. Microphone selection lasts for the current page.
+
+Choose **Test microphone** before an interview. Speak for up to eight seconds, then use the playback controls to listen. You can stop early once sound is detected. The check uses the same input and audio constraints as the interview. The test clip stays in the browser and is discarded when you change inputs, start a new test, close the dialog or leave the tab. Where recording is unavailable, only the level check may work. A positive signal can include background noise.
+
+If **Quiet input detected** appears, play the test clip and check the input volume. If the meter stays flat during an interview, Cadence displays a hint after about four seconds without a signal. Check the headset mute switch. To try another microphone, choose **Stop voice → Voice settings**, select the input and replay a test. Choose **Start voice** to retry the same question. Stopping voice discards the unfinished recording.
+
+**Preview interviewer** sends a fixed sample sentence to the host for synthesis. Change the speed to hear the difference. Opening settings during an interview keeps the current turn running. Watch the microphone notice. To change inputs or test again, use **Stop voice** first. This discards unfinished recordings.
+
 ## Live transcript and Next
 
-While Listening, look under the question for **Live transcript**. On longer answers the browser starts requesting a draft after about three seconds of speech. Allow time for local transcription. On short answers the text may appear only at the pause. The submitted text appears in **Transcript** below the interview.
+Choose Standard or Large for live drafts. Off stops draft requests and keeps the manual Next button. The host still recognises the final answer for the interview. Short answers may finish before a preview arrives. Enable transcript review to inspect the final wording before submission.
+
+While Listening, look under the question for **Live transcript**. The browser requests its first draft after about 1.5 seconds of detected speech with AudioWorklet, or 1.6 seconds on the recorder fallback. Recognition and the network add time. Short answers can finish before a preview arrives. The submitted text appears in **Transcript** below the interview.
+
+Voice setup can start loading the local speech models when you type the role or open audio settings. This step sends an empty request and does not use the microphone. On the normal pause setting, segmented transcription begins at about one second of silence. Cadence continues listening and waits at least 1.75 seconds before automatic submission. The timer can extend for unfinished phrases or longer pauses. **Next** remains available. During playback, Cadence can prepare audio for a possible guided or model question. Cadence reuses audio only when the selected question matches exactly.
 
 Pause to let Cadence advance automatically. Once speech is detected, **Next** lets you finish immediately, including during Extra thinking time. The microphone turns off while the host checks the complete recording. If you continued speaking during recognition, both parts are processed in order. Repeated clicks cannot submit the answer twice. Review mode, unclear speech and voice commands still apply.
 
-The browser uses a second recorder on the same stream for short previews. Preview audio travels to the same host as final audio. The host skips a draft when recognition is busy. If the browser cannot run a second recorder, the first transcript appears at a pause. Previews can miss words and never trigger commands or become saved answers. The original recording supplies the final text.
+The browser keeps up to six seconds of recent microphone audio in memory for captions. Overlapping drafts replace partial words as more audio arrives. The preview shows the most recent phrase during long, uninterrupted speech. Browsers without AudioWorklet use short, complete recordings instead. Preview audio travels to the same host as the final audio. A busy recogniser can skip a draft. Only the original recording supplies the final transcript or triggers a command. Turning captions off stops preview requests.
 
 ## Why Cadence waits
 
@@ -27,6 +41,8 @@ The [MediaStream Recording specification](https://www.w3.org/TR/mediastream-reco
 - Background conversation can trigger recognition. A sufficiently long pause after a complete phrase can still finish an answer. Use Extra thinking time or transcript review if needed.
 
 ## Verification
+
+With Chrome, the Node Playwright package, the project Python environment and local speech models installed, run `node scripts/check_voice_browser.cjs` from the project root. The test uses a temporary server and database, generated speech and a synthetic microphone. It checks local replay, voice preview, both settings dialogs, live drafts, transcript correction, hands-free submission, a mobile viewport, silent input and denied permission. A physical microphone and room conditions still require a separate check.
 
 Run `node --test tests/voice_frontend.test.cjs` for simulated recording, delayed recognition, multi-part answers, microphone release, silence, review and four consecutive hands-free turns. Run `.\.app-venv\Scripts\python.exe -m unittest discover -s tests -q` for the server checks.
 

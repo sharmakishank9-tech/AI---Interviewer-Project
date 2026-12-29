@@ -1,6 +1,14 @@
 /* Local speech endpoints only. No browser/cloud speech recognition service. */
-// Estimate a likely boundary locally. Only a complete recording is sent to
-// Whisper, and only an accepted transcript can advance the interview.
+// Quiet speech can be recognised by the server even when the raw input
+// stays below the normal onset threshold. Require variation above the
+// recent noise floor so a steady low hum does not start an answer.
+const QUIET_RMS = .00014;
+const NORMAL_RMS = .0008;
+function microphoneLevel(rms) {
+  // Display -80 to -20 dB on the same scale in the test and interview.
+  return Math.max(0, Math.min(1, (20 * Math.log10(rms) + 80) / 60));
+}
+
 class SpeechGate {
   constructor() {
     this.levels = [];
@@ -13,14 +21,22 @@ class SpeechGate {
     this.levels.push(rms);
     if (this.levels.length > 35) this.levels.shift();
     const sorted = [...this.levels].sort((a,b)=>a-b);
-    const floor = sorted.length < 10 ? 0 : sorted[Math.floor(sorted.length*.1)];
+    const baseline = sorted[Math.floor(sorted.length*.1)];
+    const quiet = rms <= NORMAL_RMS;
+    const floor = quiet || sorted.length >= 10 ? baseline : 0;
     // Use a lower threshold to hold speech than to start a new phrase.
-    const active = rms > Math.max(.0008, floor * (this.heard ? 1.5 : 2));
-    if (!active) return 0;
+    const contrast = this.heard ? 1.5 : quiet ? 2.5 : 2;
+    if (rms <= Math.max(quiet ? QUIET_RMS : NORMAL_RMS, floor * contrast)) return 0;
     this.hits = now-this.lastHit <= 250 ? this.hits+1 : 1;
     this.lastHit = now;
     // An isolated click during a pause shouldn't restart the silence timer.
-    if (this.hits < 2 && now-this.lastSpeech > 250) return 0;
+    const required = quiet ? 3 : 2;
+    if (this.hits < required && now-this.lastSpeech > 250) return 0;
+    if (quiet && !this.heard) {
+      // A constant low hum can start after several seconds of silence.
+      const recent = this.levels.slice(-7).filter(v => v > QUIET_RMS);
+      if (Math.max(...recent) < Math.min(...recent) * 1.2) return 0;
+    }
     const gap = now-this.lastSpeech;
     this.heard = true;
     this.lastSpeech = now;
@@ -37,6 +53,19 @@ function soundsUnfinished(text) {
   return /(?:\b(?:and|but|or|because|so|then|when|if|for example|such as|first of all|which|to|the|with|um+|uh+)|[,-]|…|\.{3})[.!?\s]*$/i.test(text);
 }
 
+function microphoneOptions(deviceId) {
+  const audio = {echoCancellation:true, noiseSuppression:true, autoGainControl:true};
+  if (deviceId) audio.deviceId = {exact:deviceId};
+  return {audio};
+}
+
+function microphoneError(error) {
+  if (error.name === 'NotAllowedError') return 'Microphone blocked. Allow microphone access in your browser and system settings, then retry.';
+  if (['OverconstrainedError','NotFoundError'].includes(error.name)) return 'Microphone not found. Choose another input in Voice settings.';
+  if (error.name === 'NotReadableError') return 'Microphone busy. Close other apps using it and retry.';
+  return 'Microphone unavailable. Check your permissions or choose Text.';
+}
+
 // One value per 25 ms of synthesized interviewer speech. The microphone
 // never feeds the avatar mouth, and playback does not wait for animation.
 function playbackEnvelope(buffer) {
@@ -50,6 +79,39 @@ function playbackEnvelope(buffer) {
     levels[i] = Math.min(1, 5 * (sum / (end - start)) ** .68);
   }
   return levels;
+}
+
+// Keep a sliding six-second draft in the tab. A snapshot is a complete WAV,
+// independent of the MediaRecorder that owns the authoritative answer.
+class CaptionWindow {
+  constructor(rate) {
+    this.rate = rate;
+    this.audio = new Float32Array(6 * rate);
+    this.count = 0;
+  }
+  append(block) {
+    for (const sample of block) this.audio[this.count++ % this.audio.length] = sample;
+  }
+  snapshot() {
+    const start = Math.max(0, this.count - this.audio.length);
+    const stride = Math.max(1, Math.floor(this.rate / 16000));
+    const n = Math.floor((this.count - start) / stride);
+    const hz = Math.round(this.rate / stride);
+    const view = new DataView(new ArrayBuffer(44 + 2*n));
+    const word = (at, value) => view.setUint16(at, value, true);
+    const size = (at, value) => view.setUint32(at, value, true);
+    for (const [at, name] of [[0,'RIFF'], [8,'WAVEfmt '], [36,'data']]) {
+      for (let i=0;i<name.length;i++) view.setUint8(at+i, name.charCodeAt(i));
+    }
+    size(4,36+2*n); size(16,16); word(20,1); word(22,1);
+    size(24,hz); size(28,hz*2); word(32,2); word(34,16); size(40,2*n);
+    for (let i=0;i<n;i++) {
+      let sum=0;
+      for (let j=0;j<stride;j++) sum+=this.audio[(start+i*stride+j)%this.audio.length];
+      view.setInt16(44+2*i,Math.round(Math.max(-1,Math.min(1,sum/stride))*32767),true);
+    }
+    return new Blob([view.buffer], {type:'audio/wav'});
+  }
 }
 
 class InterviewVoice {
@@ -80,9 +142,11 @@ class InterviewVoice {
   controls(busy) {
     const capturing = this.stage === 'listening' || this.stage === 'transcribing';
     this.ui('live-answer').hidden = !capturing;
+    this.ui('caption-copy').hidden = !this.captionsEnabled();
     this.ui('voice-next').disabled = busy || !this.canFinish();
     if (!capturing) this.ui('live-transcript').textContent = '';
     this.ui('voice-again').hidden = this.stage !== 'review' || !!this.getSession()?.pending_turn;
+    this.ui('voice-start').hidden = this.active;
     this.ui('voice-start').disabled = busy || this.active || !this.ready || this.getSession()?.status !== 'active' || !!this.getSession()?.pending_turn;
     this.ui('voice-stop').hidden = !this.active;
   }
@@ -91,7 +155,7 @@ class InterviewVoice {
       const response = await fetch('/api/voice/status');
       if (!response.ok) throw Error('Cannot check local voice availability');
       const data = await response.json();
-      this.ready = data.ready && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
+      this.ready = data.ready && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined' && typeof AudioContext !== 'undefined';
       this.checked = true;
       if (this.ready) this.ui('voice-status').textContent = '';
       this.update(this.ready ? '' : data.ready ? 'Microphone recording needs a supported browser on HTTPS or localhost. You can still type answers.' : data.message);
@@ -102,18 +166,26 @@ class InterviewVoice {
     this.active = true; this.pausePattern = 0; this.recognitionRetries = 0; this.replays = 0; const epoch = ++this.epoch;
     this.stage = 'permission'; this.update('Allow microphone access to start.');
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+      const stream = await navigator.mediaDevices.getUserMedia(microphoneOptions(this.ui('mic-input').value));
       if (!this.current(epoch)) { stream.getTracks().forEach(t => t.stop()); return; }
       this.stream = stream;
-      this.stream.getTracks().forEach(t => { t.enabled = false; t.onended = () => this.stop('Microphone disconnected. Reconnect it and start voice again.'); });
+      this.stream.getTracks().forEach(t => { t.enabled = false; t.onended = () => {
+        if (this.current(epoch)) this.stop('Microphone disconnected. Reconnect it and start voice again.');
+      }; });
       this.context = new AudioContext(); await this.context.resume();
       if (!this.current(epoch)) return;
       this.source = this.context.createMediaStreamSource(stream);
       this.analyser = this.context.createAnalyser(); this.analyser.fftSize = 2048;
       this.source.connect(this.analyser);
+      this.captionReady = false;
+      if (this.context.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
+        this.context.audioWorklet.addModule('/caption-worklet.js').then(() => {
+          if (this.current(epoch)) this.captionReady = true;
+        }).catch(() => {}); // Older browsers and hosts use complete recorder clips.
+      }
       if (savedAnswer) await this.respond(savedAnswer, epoch);
       else await this.speak(this.getSession().messages.at(-1).content, epoch);
-    } catch (error) { if (this.current(epoch)) this.stop(`Could not start voice: ${error.message}`); }
+    } catch (error) { if (this.current(epoch)) this.stop(microphoneError(error)); }
   }
   current(epoch) { return this.active && epoch === this.epoch; }
   async audioRequest(path, options, read, milliseconds, previewController) {
@@ -145,15 +217,18 @@ class InterviewVoice {
   }
   async speak(text, epoch) {
     if (!this.current(epoch)) return;
+    this.spokenText = text;
     this.stage = 'preparing'; this.update('Preparing the interviewer voice...');
     this.stream.getAudioTracks().forEach(t => t.enabled = false);
     try {
-      const prepare = this.ui('voice-mode').value === 'quick' ? this.getSession().id : undefined;
+      const prepare = this.getSession().id;
       const blob = await this.audioRequest('/api/voice/speak', {
         headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text,prepare})
-      }, 'blob', 30000);
+      }, 'blob', this.speechReady ? 30000 : 90000);
+      this.speechReady = true;
       if (!this.current(epoch)) return;
       this.releaseAudio(); this.audioUrl = URL.createObjectURL(blob); this.audio.src = this.audioUrl;
+      this.audio.playbackRate = Number(this.ui('voice-speed').value) || 1;
       this.prepareExpression(blob, this.audioUrl);
       this.audio.onended = () => {
         if (!this.current(epoch)) return;
@@ -186,7 +261,7 @@ class InterviewVoice {
     if (!this.current(epoch) || this.turn) return;
     const turn = this.turn = {
       epoch, started:performance.now(), gate:new SpeechGate(), parts:[], bytes:0,
-      waiting:false, clipped:false, graceUntil:0, promptAt:20000, prompted:false
+      waiting:false, clipped:false, graceUntil:0, promptAt:20000, prompted:false, peak:0
     };
     try {
       this.stream.getAudioTracks().forEach(t => t.enabled = true);
@@ -194,13 +269,14 @@ class InterviewVoice {
       this.recordSegment(turn);
       this.stage = 'listening';
       this.showDraft(turn);
-      this.update('Listening. Pause to send automatically or choose Next when done.');
+      this.update(this.ui('review-speech').checked ? 'Listening. Pause or choose Next to review your answer.' :
+        'Listening. Pause to send automatically or choose Next when done.');
       const samples = new Float32Array(this.analyser.fftSize);
       this.timer = setInterval(() => {
         if (this.turn !== turn || !this.current(epoch)) return;
         this.analyser.getFloatTimeDomainData(samples);
         const rms = Math.sqrt(samples.reduce((sum,v) => sum + v*v, 0) / samples.length);
-        this.ui('mic-level').value = Math.min(1, Math.sqrt(rms*5));
+        this.ui('mic-level').value = microphoneLevel(rms);
         this.detect(turn, rms, performance.now());
       }, 100);
     } catch (error) { this.stop('Recording failed. Check the microphone and start voice again.'); }
@@ -239,16 +315,50 @@ class InterviewVoice {
     recorder.start(250);
     this.startPreview(turn);
   }
+  captionsEnabled() { return this.ui('captions').value !== 'off'; }
+  changeCaptions() {
+    const turn = this.turn;
+    if (turn && !this.captionsEnabled()) {
+      this.stopPreview();
+      turn.draft = '';
+    } else if (turn && this.stage === 'listening' && !this.preview) {
+      this.startPreview(turn);
+    }
+    if (turn) this.showDraft(turn);
+  }
   showDraft(turn) {
     const box = this.ui('live-transcript');
+    if (!this.captionsEnabled()) { box.textContent = ''; return; }
     const text = [...turn.parts.map(part => part.text.trim()), turn.draft].filter(Boolean).join(' ');
-    box.textContent = text || (turn.waiting ? 'Transcribing your answer…' : 'Your words will appear here as you speak.');
+    this.ui('caption-label').textContent = turn.waiting ? 'Checking transcript…' :
+      turn.draft ? 'Live transcript · Draft' : 'Live transcript';
+    box.textContent = text || (turn.waiting ? 'Transcribing your answer…' :
+      !this.preview || turn.skippedPreview ? 'Your transcript will appear after a pause.' :
+      turn.previewPending ? 'Preparing live captions…' : 'Your words will appear here as you speak.');
     box.scrollTop = box.scrollHeight;
   }
   // Short, complete preview files leave the original recording intact. Only
   // the original goes into turn.parts, command recognition or submission.
   startPreview(turn) {
+    if (!this.captionsEnabled()) return;
     const preview = this.preview = {chunks:[], bytes:0};
+    if (this.captionReady) {
+      try {
+        const node = new AudioWorkletNode(this.context,'caption-input',{
+          numberOfOutputs:0, channelCount:1, channelCountMode:'explicit'
+        });
+        preview.window = new CaptionWindow(this.context.sampleRate);
+        preview.node = node;
+        node.port.onmessage = e => {
+          if (this.preview === preview) preview.window.append(e.data);
+        };
+        this.source.connect(node);
+        return;
+      } catch {
+        preview.node?.port.close();
+        preview.node = preview.window = null;
+      }
+    }
     try {
       const recorder = preview.recorder = new MediaRecorder(this.stream, turn.mime ? {mimeType:turn.mime} : undefined);
       recorder.ondataavailable = e => {
@@ -257,39 +367,77 @@ class InterviewVoice {
         if (preview.bytes > 20*1024*1024) { this.stopPreview(); return; }
         preview.chunks.push(e.data);
       };
-      recorder.onerror = () => { if (preview === this.preview) this.stopPreview(); };
+      recorder.onerror = () => {
+        if (preview === this.preview) { this.stopPreview(); this.showDraft(turn); }
+      };
       recorder.onstop = async () => {
-        if (preview !== this.preview || !preview.send || !preview.chunks.length) return;
+        if (preview !== this.preview) return;
+        if (!preview.send || !preview.chunks.length) {
+          this.stopPreview(); this.showDraft(turn); return;
+        }
         const blob = new Blob(preview.chunks, {type:recorder.mimeType});
         this.startPreview(turn);
         const next = this.preview;
-        if (!next) return;
-        const controller = next.controller = new AbortController();
-        try {
-          const result = await this.audioRequest('/api/voice/transcribe', {
-            headers:{'Content-Type':blob.type || 'application/octet-stream', 'X-Cadence-Preview':'1'}, body:blob
-          }, 'json', 8000, controller);
-          if (this.preview !== next || this.turn !== turn || result.retry || !result.text?.trim()) return;
-          turn.draft = [turn.draft, result.text.trim()].filter(Boolean).join(' ');
-          this.showDraft(turn);
-        } catch {
-          // Preview is optional. The full recording is still being captured.
-        } finally { next.controller = null; }
+        if (!next) { this.showDraft(turn); return; }
+        await this.requestDraft(turn, next, blob);
       };
       recorder.start(250);
     } catch { this.stopPreview(); }
   }
+  async requestDraft(turn, preview, blob) {
+    const controller = preview.controller = new AbortController();
+    turn.previewPending = true;
+    this.showDraft(turn);
+    try {
+      const result = await this.audioRequest('/api/voice/transcribe', {
+        headers:{'Content-Type':blob.type || 'application/octet-stream', 'X-Cadence-Preview':'1'}, body:blob
+      }, 'json', 8000, controller);
+      if (this.preview !== preview || this.turn !== turn) return;
+      turn.skippedPreview = result.retry || !result.text?.trim();
+      if (!turn.skippedPreview) {
+        // Overlapping snapshots revise partial words instead of duplicating them.
+        turn.draft = preview.window ? result.text.trim() :
+          [turn.draft, result.text.trim()].filter(Boolean).join(' ');
+      }
+    } catch {
+      if (this.preview === preview) turn.skippedPreview = true;
+    } finally {
+      preview.controller = null;
+      if (this.preview === preview && this.turn === turn) {
+        turn.previewPending = false;
+        this.showDraft(turn);
+      }
+    }
+  }
   stopPreview() {
     const preview = this.preview;
     this.preview = null;
+    if (this.turn) this.turn.previewPending = false;
     preview?.controller?.abort();
+    if (preview?.node) {
+      preview.node.port.close();
+      this.source.disconnect(preview.node);
+    }
     if (preview?.recorder?.state === 'recording') preview.recorder.stop();
   }
   previewSpeech(turn, now) {
     const preview = this.preview;
     if (!preview || preview.send || turn.waiting) return;
     preview.since ??= now;
-    if (now-preview.since < 3000 || preview.controller) return;
+    if (preview.controller) return;
+    if (preview.window) {
+      if (now-preview.since < 1500) return;
+      if (!preview.window.count) {
+        this.captionReady = false;
+        this.stopPreview();
+        this.startPreview(turn);
+        return;
+      }
+      preview.since = now;
+      this.requestDraft(turn, preview, preview.window.snapshot());
+      return;
+    }
+    if (now-preview.since < (turn.draft ? 2400 : 1600)) return;
     preview.send = true;
     try { preview.recorder.stop(); } catch { this.stopPreview(); }
   }
@@ -316,6 +464,7 @@ class InterviewVoice {
   }
   detect(turn, rms, now) {
     const gate = turn.gate;
+    turn.peak = Math.max(turn.peak, rms);
     const gap = gate.sample(rms, now);
     this.ui('voice-next').disabled = !this.canFinish();
     if (gate.heard) turn.graceUntil = 0;
@@ -338,10 +487,10 @@ class InterviewVoice {
     if (gate.heard) {
       // Continue capturing while recognition runs. A second utterance belongs
       // to this answer, even if the first transcript arrives in the meantime.
-      if (!turn.waiting && quiet >= (relaxed ? 1800 : 1050)) {
+      if (!turn.waiting && quiet >= (relaxed ? 1800 : 1000)) {
         this.closeSegment(turn, true);
       } else if (quiet < 450) {
-        this.previewSpeech(turn, now);
+        if (quiet < 200) this.previewSpeech(turn, now);
         status.textContent = elapsed >= 105000 ? 'Please wrap up your answer soon.' : 'Listening…';
       } else status.textContent = 'Still listening. Take a moment if you need it.';
       return;
@@ -359,11 +508,17 @@ class InterviewVoice {
       else status.textContent = 'Still listening. You can continue.';
       return;
     }
-    if (elapsed >= turn.promptAt && !turn.prompted) {
+    if (elapsed >= 4000 && turn.peak < QUIET_RMS) {
+      const message = 'No sound yet. If you’re speaking, check mute or stop voice and choose another input in Voice settings.';
+      if (status.textContent !== message) status.textContent = message;
+    } else if (elapsed >= 4000 && !turn.prompted && turn.peak > 0 && turn.peak <= NORMAL_RMS) {
+      const message = 'Input is very quiet. Speak closer to the microphone or increase the input volume.';
+      if (status.textContent !== message) status.textContent = message;
+    } else if (elapsed >= turn.promptAt && !turn.prompted) {
       turn.prompted = true;
       status.textContent = 'Take your time. Start speaking when you’re ready.';
     }
-    if (elapsed >= turn.promptAt + 15000) this.stop('No speech detected. Start voice when you’re ready.');
+    if (elapsed >= turn.promptAt + 15000) this.stop('No speech detected. Test your microphone in Voice settings, then start voice again.');
   }
   closeSegment(turn, keepListening) {
     const previous = this.recorder;
@@ -402,6 +557,7 @@ class InterviewVoice {
       if (typeof result.text !== 'string' || typeof result.retry !== 'boolean' ||
           (!result.retry && !result.text.trim())) throw Error('Invalid transcript');
       turn.waiting = false;
+      turn.skippedPreview = false;
       turn.draft = '';
       if (!result.retry && thinkingRequest(result.text)) {
         const now = performance.now();
@@ -452,7 +608,7 @@ class InterviewVoice {
       this.review('Part of your answer may be missing. Check the transcript or record again.');
       return;
     }
-    this.finishedAt = turn.gate.lastSpeech;
+    this.finishedAt = result.retry ? null : turn.gate.lastSpeech;
     this.acceptTranscript(result, turn.epoch);
   }
   async acceptTranscript(result, epoch) {
@@ -524,6 +680,7 @@ class InterviewVoice {
     this.audioUrl = null;
   }
   stop(message) {
+    this.spokenText = '';
     this.finishedAt = null;
     this.active = false; this.epoch++; this.stage = 'idle';
     this.endCapture(); this.request?.abort(); this.releaseAudio();

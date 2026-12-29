@@ -4,6 +4,7 @@ from backend.grounding import source_chunks, role_plan
 from backend.interview_memory import conflicts, select_focus, OBSERVER
 from backend.role_plan import excerpts, term_pattern
 from backend.reliable_turns import repeated
+from backend import experience, practice_cases
 
 
 TECHNICAL = {
@@ -49,15 +50,25 @@ PROMPTS = {
 def clarification(session, answer):
     """Ask once, using exact conflicting excerpts without reading claims aloud."""
     category = session['question_plan'][session['question_count']]
-    if category not in ('technical', 'behavioral') or session['messages'][-1].get('probe'):
+    previous = session['messages'][-1]
+    if session.get('experience_plan') and category != previous.get('category'):
+        return None  # The controller reserves a slot before crossing sections.
+    scenario_slot = (session.get("experience_plan") and category == "scenario"
+                     and previous.get("category") == "scenario")
+    if previous.get('probe') or (category not in ('technical', 'behavioral') and not scenario_slot):
         return None
     plan = role_plan(session)
     for flag in conflicts(session, plan, answer):
-        if flag['asked'] or flag['answer_number'] != session['question_count']:
+        if flag['asked'] or flag.get('corrected') or flag['answer_number'] != session['question_count']:
             continue
         term = flag['term']
-        origin = 'your resume' if flag['source'] == 'RESUME' else 'an earlier answer'
-        if term:
+        origin = 'your resume' if flag['source'] == 'RESUME' else 'your answer to question ' + flag['source'][1:]
+        if flag.get('metric'):
+            question = (f"Thinking back to {origin}, what did the two {flag['metric']} figures measure, "
+                        "and were the conditions the same?")
+        elif term and session.get("experience_plan"):
+            question = (f"Thinking back to {origin}, what experience, if any, have you had with {term} yourself?")
+        elif term:
             question = (f'You mentioned no experience with {term}, while {origin} suggests some use. '
                         f'What exposure, if any, have you had to {term}?')
         else:
@@ -75,28 +86,64 @@ def clarification(session, answer):
                         {'id':f"ANSWER-Q{flag['answer_number']}", 'text':flag['answer_quote']}])
 
 
-def quick_question(session, answer):
+def anticipated_question(session):
+    """One speculative audio cache key. Never send it to the candidate directly."""
+    previous = session["messages"][-1]
+    category = session["question_plan"][session["question_count"]]
+    if (session.get("experience_plan") and category == previous.get("category")
+            and not previous.get("probe") and category in ("technical", "behavioral")):
+        key = "verification" if category == "technical" else "ownership"
+        prompt = experience.PROBES[key]
+        if not repeated(prompt, session["messages"]):
+            return prompt
+    return quick_question(session, "")["content"]
+
+
+def probe_question(session, answer):
+    """One non-repeating clarification or targeted follow-up, if warranted."""
     category = session['question_plan'][session['question_count']]
-    if category == 'hr':
-        from backend.live_interviewer import grounded_question
-        return grounded_question(session, answer)
     history = session['messages']
     clarify = clarification(session, answer)
     if clarify:
         return clarify
-    jd = session['job_description']
-    plan = role_plan(session)
-    probe = planned_probe(session, answer)
-    if probe and not repeated(PROBES[probe], history):
+    if session.get('experience_plan'):
+        probe, prompt = experience.probe_for(session, answer) or (None, None)
+    else:
+        probe = planned_probe(session, answer)
+        prompt = PROBES.get(probe)
+    if probe and not repeated(prompt, history):
         # A follow-up still concerns the prior question, not the next topic.
         previous = [s for s in history[-1].get('sources', []) if s['id'].startswith('JD-')]
         sources = source_chunks(session, answer)
         if previous:
             sources = previous + [s for s in sources if not s['id'].startswith('JD-')]
-        return dict(content=PROBES[probe], category=category, sources=sources,
-                    kind='grounded', probe=probe, generation_method='guided_follow_up')
+        return dict(content=prompt, category=category, sources=sources,
+                    kind='hypothetical' if category == 'scenario' or prompt.startswith('Suppose') else 'grounded',
+                    probe=probe, generation_method='guided_follow_up')
 
+
+def quick_question(session, answer):
+    category = session['question_plan'][session['question_count']]
+    adaptive = session.get('experience_plan')
+    if category == 'hr' and (not adaptive or 'hr' in session['question_plan'][:session['question_count']]):
+        from backend.live_interviewer import grounded_question
+        return grounded_question(session, answer)
+    history = session['messages']
+    probe = probe_question(session, answer)
+    if probe:
+        return probe
+    jd = session['job_description']
+    plan = role_plan(session)
     focus = select_focus(session, plan, answer)
+    if adaptive:
+        level = experience.depth(session, answer)
+        question, item = experience.planned_question(session, answer, focus, level)
+        if not repeated(question, history):
+            case = practice_cases.select(session, item) if category == "technical" else None
+            info = {"knowledge": case.reference(level)} if case and case.covers(question) else {}
+            return dict(content=question, category=category, depth=level,
+                        kind='hypothetical' if category == 'scenario' else 'grounded',
+                        sources=source_chunks(session, answer, item), generation_method='quick_guided', **info)
     sources = source_chunks(session, answer, focus)
     topic = focus['term'] if focus else 'a key responsibility in this role'
     prompts = [q.format(topic) for q in PROMPTS[category]]

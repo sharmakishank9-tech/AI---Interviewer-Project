@@ -88,7 +88,7 @@ class DocumentImportTests(unittest.TestCase):
             try:
                 resume = post('/api/documents/extract?kind=resume&filename=resume.docx', docx_fixture())
                 jd = post('/api/documents/extract?kind=job_description&filename=jd.pdf', pdf_fixture())
-                session = post('/api/sessions', json.dumps(dict(role='Python developer', resume=resume['text'], job_description=jd['text'], question_limit=4)).encode())
+                session = post('/api/sessions', json.dumps(dict(role='Python developer', experience='2', target_level='mid', resume=resume['text'], job_description=jd['text'], question_limit=4)).encode())
                 self.assertEqual(session['resume'], resume['text'])
                 self.assertEqual(session['job_description'], jd['text'])
                 self.assertEqual(session['status'], 'active')
@@ -102,7 +102,7 @@ class DocumentImportTests(unittest.TestCase):
                     self.assertEqual(imported['limit'], 10_000)
                     self.assertEqual(imported['warnings'], [])
                     documents[kind] = imported['text']
-                session = post('/api/sessions', json.dumps(dict(role='Developer', **documents)).encode())
+                session = post('/api/sessions', json.dumps(dict(role='Developer', experience='0', target_level='entry', **documents)).encode())
                 for kind in documents:
                     self.assertEqual(session[kind], text)
             finally:

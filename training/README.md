@@ -4,7 +4,9 @@ This workflow adapts an existing instruction model using verified interviewer tu
 
 ## Current source limitations
 
-The owner has approved a two-recording experiment. Fresh Small English Whisper transcription produced 40 and 50 segments from the two audible recordings. The third recording (`b0ac28e7-d61a-4de9-b9d3-b500698e662f`) has completely silent decoded audio (261.317 seconds, zero RMS and peak), confirmed from both the MP4 and saved WAV. It is excluded from this experiment and preserved on disk; a replacement is no longer required. The audible transcripts contain apparent coaching, candidate questions, transcription errors, and long gaps. They do not establish reliable two-speaker interview turns. Never label every question as an interviewer question. Verify the audio and remove personal details before approving examples.
+The three source videos and matching WAV files were removed from `uploads/` and `audio/`. The earlier experiment transcribed two audible recordings into 40 and 50 segments and excluded a third silent recording. Existing transcripts and derived training files remain private. The audio and video commands below require new, authorised source media.
+
+The earlier transcripts contain coaching, candidate questions, recognition errors and long gaps. They cannot reliably identify who spoke each turn. Verify speaker identity against the recording and remove personal details before approving any new examples. See the [app report](../output/Cadence_App_Report.pdf) for the current interview workflow.
 
 The original `venv` references a missing Python installation. A separate `.training-venv` has been created without changing it. The detected GPU is Intel UHD 620; CUDA training is unavailable on that GPU. The separate seven-example, 135M-parameter LoRA experiment completed on CPU in 24.69 seconds of reported training runtime; that is not a benchmark for larger conversation training. The owner confirms both participants are audible; the saved transcripts alone are insufficient to identify their turns.
 

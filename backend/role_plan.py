@@ -103,13 +103,16 @@ def candidates(jd, patterns):
 def extract(jd, patterns):
     known, duties = {}, {}
     for base, part in candidates(jd, patterns):
-        found = False
-        for name, pattern in patterns.items():
-            hit = pattern.search(part)
-            if hit:
-                known.setdefault(name, dict(term=name, start=base+hit.start(), end=base+hit.end(), verb=''))
-                found = True
-        if found:
+        # Prefer a specific skill over a nested word ("randomized testing"
+        # over "testing"). Separate mentions still count independently.
+        hits = [(name, hit) for name, pattern in patterns.items() for hit in pattern.finditer(part)]
+        covered_until = -1
+        for name, hit in sorted(hits, key=lambda pair: (pair[1].start(), -pair[1].end())):
+            if hit.end() <= covered_until:
+                continue
+            covered_until = hit.end()
+            known.setdefault(name, dict(term=name, start=base+hit.start(), end=base+hit.end(), verb=''))
+        if hits:
             continue
         phrase = part.strip(" \t\r\n•–—*-;!?").removesuffix('.').strip()
         # An employer may stack a heading, a subject and a qualification.

@@ -18,7 +18,15 @@ class SpeedTypeSession:
 
 
 def load_engine(models):
+    import os
+    import onnxruntime as ort
     from kokoro_onnx import Kokoro
-    engine = Kokoro(str(models / "kokoro-v1.0.onnx"), str(models / "voices-v1.0.bin"))
+    # Keep CPU time available for capture, captions and the browser.
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = min(4, os.cpu_count() or 1)
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    session = ort.InferenceSession(str(models / "kokoro-v1.0.onnx"), sess_options=options,
+                                   providers=["CPUExecutionProvider"])
+    engine = Kokoro.from_session(session, str(models / "voices-v1.0.bin"))
     engine.sess = SpeedTypeSession(engine.sess)
     return engine

@@ -22,6 +22,7 @@ TOPICS = (
     'Salesforce', 'CRM', 'digital marketing', 'SEO', 'content strategy', 'negotiation',
     'inventory management', 'logistics', 'procurement', 'customer support', 'payroll',
     'onboarding', 'training', 'quality assurance', 'process improvement', 'scheduling',
+    'CSS', 'time zones', 'randomized testing',
 )
 PATTERNS = {topic: re.compile(r'(?<!\w)' + re.escape(topic) + r'(?!\w)', re.I) for topic in TOPICS}
 
@@ -87,11 +88,23 @@ def grounded_messages(session, answer, focus=None):
     )
     if session.get('_retry_repeated_question'):
         system += " Your previous proposal repeated an earlier question. Choose a different concrete detail or competency within the required category."
+    if session.get("experience_plan"):
+        from backend.experience import SCOPE, depth
+        level = depth(session, answer)
+        system += (" Target role level: " + session["experience_plan"]["target"] +
+                   ". Ask at this turn's scope: " + level + ". " + SCOPE[level] +
+                   " Years given are context only. Never infer competence or a past responsibility from years.")
     memory = [row for row in coverage(session, plan, answer) if row['asked'] or row['mentioned']]
     evidence = {"role": session["role"], "experience_level": session["experience"],
                 "focus": focus['term'] if focus else None, "memory": memory[:12],
                 "sources": sources, "latest_answer": answer,
                 "previous_questions": [m["content"] for m in session["messages"] if m["role"] == "assistant"][-8:]}
+    if session.get("model") == "qwen3:0.6b" and focus and category in ("technical", "behavioral"):
+        # The small model tends to copy the opener unless the required topic comes last.
+        lead = "How would you" if category == "technical" else "Can you share an example"
+        system += (f' Start the question with "{lead}". Never ask "did you". '
+                   'Use the exact topic in the question. Ask about a new detail, not a recap.')
+        evidence["exact_topic_for_next_question"] = focus["term"]
     return [{"role": "system", "content": system}, {"role": "user", "content": json.dumps(evidence)}], sources, category
 
 

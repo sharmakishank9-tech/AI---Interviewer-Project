@@ -158,7 +158,7 @@ test('long speech displays a provisional draft while the original recorder keeps
   mockTranscripts(context,['I built an A P I','I built an API in Python.']);
   await voice.start();voice.audio.onended();
   const recorder=voice.recorder;
-  await frames(state,45,i=>i%4 ? .08 : .003);
+  await frames(state,36,i=>i%4 ? .08 : .003);
   assert.equal(voice.recorder,recorder);
   assert.equal(element('live-transcript').textContent,'I built an A P I');
   assert.equal(state.transcript,'');
@@ -169,6 +169,101 @@ test('long speech displays a provisional draft while the original recorder keeps
   voice.audio.onended();
   assert.doesNotMatch(element('live-transcript').textContent,/API|built/);
   voice.stop();
+});
+
+test('rolling drafts start early, revise overlap and never submit a preview',async()=>{
+  const {voice,state,context,element}=harness();
+  let worklet;
+  context.AudioWorkletNode=class {
+    constructor(){this.port={close(){this.closed=true;}};worklet=this;}
+  };
+  await voice.start();
+  voice.captionReady=true;
+  voice.context.sampleRate=48000;
+  const requests=[];
+  const replies=['I built a', 'I built a React dashboard.', 'My complete answer.'];
+  context.fetch=async (_path,opts)=>{
+    requests.push(opts);
+    return {ok:true,json:async()=>({text:replies.shift(),retry:false})};
+  };
+  voice.audio.onended();
+  const original=voice.recorder;
+  worklet.port.onmessage({data:new Float32Array(48000*2).fill(.1)});
+  await frames(state,20,i=>i%4 ? .08 : .003);
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].headers['X-Cadence-Preview'],'1');
+  assert.equal(requests[0].body.type,'audio/wav');
+  const wav=new DataView(await requests[0].body.arrayBuffer());
+  assert.equal(wav.getUint32(24,true),16000);
+  assert.equal(wav.getUint32(40,true),64000);
+  assert.equal(element('live-transcript').textContent,'I built a');
+  worklet.port.onmessage({data:new Float32Array(48000*5).fill(.2)});
+  await frames(state,15,i=>i%4 ? .08 : .003);
+  assert.equal(requests[1].body.size,44+6*16000*2);
+  assert.equal(element('live-transcript').textContent,'I built a React dashboard.');
+  assert.equal(voice.recorder,original);
+  assert.deepEqual(state.submitted,[]);
+  voice.finishAnswer();await flush();
+  assert.equal(worklet.port.closed,true);
+  assert.deepEqual(state.submitted,['My complete answer.']);
+  voice.stop();
+});
+
+test('switching captions off aborts drafts but keeps Next and the final recording',async()=>{
+  const {voice,state,context,element}=harness();
+  await voice.start();voice.audio.onended();
+  let signal, resolve;
+  context.fetch=(_,options)=>new Promise(done=>{resolve=done; signal=options.signal;});
+  await frames(state,38,i=>i%4 ? .08 : .003);
+  assert.equal(element('live-transcript').textContent,'Preparing live captions…');
+  element('captions').value='off';
+  voice.changeCaptions();voice.controls(false);
+  assert.equal(signal.aborted,true);
+  assert.equal(element('caption-copy').hidden,true);
+  assert.equal(element('voice-next').disabled,false);
+  resolve({ok:true,json:async()=>({text:'Outdated draft',retry:false})});
+  await flush();
+  assert.equal(element('live-transcript').textContent,'');
+  mockTranscripts(context,['The actual answer.']);
+  voice.finishAnswer();await flush();
+  assert.deepEqual(state.submitted,['The actual answer.']);
+  voice.stop();
+});
+
+test('disabled captions make no preview request and can be enabled during an answer',async()=>{
+  const {voice,state,context,element}=harness();
+  element('captions').value='off';
+  await voice.start();voice.audio.onended();
+  let previews=0;
+  context.fetch=async(_path,opts)=>{
+    if(opts.headers['X-Cadence-Preview']) previews++;
+    return {ok:true,json:async()=>({text:'Testing a draft',retry:false})};
+  };
+  await frames(state,45,i=>i%4 ? .08 : .003);
+  assert.equal(previews,0);
+  element('captions').value='large';
+  voice.changeCaptions();voice.controls(false);
+  await frames(state,36,i=>i%4 ? .08 : .003);
+  assert.equal(previews,1);
+  assert.match(element('caption-label').textContent,/Draft/);
+  assert.equal(element('live-transcript').textContent,'Testing a draft');
+  voice.stop();
+});
+
+test('the selected input and interviewer speed are applied during voice startup',async()=>{
+  const {voice,element,context}=harness();
+  const capture=context.navigator.mediaDevices.getUserMedia;
+  let options;
+  context.navigator.mediaDevices.getUserMedia=async opts=>{options=opts;return capture();};
+  element('mic-input').value='headset';
+  element('voice-speed').value='1.15';
+  await voice.start();
+  assert.equal(options.audio.deviceId.exact,'headset');
+  assert.ok(options.audio.echoCancellation && options.audio.noiseSuppression);
+  assert.equal(voice.audio.playbackRate,1.15);
+  assert.equal(element('voice-start').hidden,true);
+  voice.stop();
+  assert.equal(element('voice-start').hidden,false);
 });
 
 test('Next flushes continued speech after a pending transcript in the correct order',async()=>{
@@ -534,6 +629,53 @@ for (const scenario of ['quick','model','retry']) {
     assert.equal(vm.runInContext('session.question_count',context),2);
   });
 }
+
+test('very quiet speech after silence enables Next and advances hands-free',async()=>{
+  for (const manual of [false,true]) {
+    const {voice,state,element}=harness();
+    await voice.start();voice.audio.onended();
+    await frames(state,45);
+    assert.match(element('voice-status').textContent,/No sound yet/);
+    assert.equal(element('voice-next').disabled,true);
+    await frames(state,9,i=>[.00022,.00045,.00027][i%3]);
+    assert.ok(element('mic-level').value > .1);
+    assert.equal(element('voice-next').disabled,false);
+    if (manual) {element('voice-next').onclick();await flush();}
+    else await frames(state,25);
+    assert.deepEqual(state.submitted,['I built APIs.']);
+    voice.stop();
+  }
+});
+
+test('steady quiet hum and isolated peaks cannot trigger transcription',async()=>{
+  const {voice,state,element,context}=harness();
+  await voice.start();voice.audio.onended();
+  let calls=0;
+  context.fetch=async()=>{calls++;throw Error('Unexpected audio upload');};
+  await frames(state,12);
+  await frames(state,45,.00035);
+  await frames(state,12);
+  await frames(state,1,.0006);
+  await frames(state,40);
+  assert.equal(element('voice-next').disabled,true);
+  assert.equal(calls,0);
+  assert.deepEqual(state.submitted,[]);
+  voice.stop();
+});
+
+test('microphone test recognises variable quiet input without uploading it',async()=>{
+  const {context,state,element}=microphonePreview();
+  await flush();
+  let calls=0;
+  context.fetch=async()=>{calls++;throw Error('Unexpected upload');};
+  await context.testMicrophone();
+  await frames(state,12);
+  await frames(state,12,i=>[.00022,.00045,.00027][i%3]);
+  assert.match(element('test-status').textContent,/Quiet input detected/);
+  assert.ok(element('test-level').value>.1);
+  state.timeout();
+  assert.equal(calls,0);
+});
 
 test('soft short replies reach recognition without a button',async()=>{
   const {voice,state}=harness();

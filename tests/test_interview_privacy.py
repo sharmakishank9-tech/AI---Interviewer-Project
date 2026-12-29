@@ -13,7 +13,7 @@ import unittest
 from backend.live_interviewer import Store, create_session, handler_class
 from backend.tester_server import protected_handler
 
-CONFIG = dict(role="Curator", resume="I assisted at an exhibition.", job_description="Assess exhibits.", question_limit=4)
+CONFIG = dict(role="Curator", experience="2", target_level="mid", resume="I assisted at an exhibition.", job_description="Assess exhibits.", question_limit=4)
 
 
 class InterviewPrivacy(unittest.TestCase):
@@ -44,6 +44,18 @@ class InterviewPrivacy(unittest.TestCase):
             return response.status, value, response.headers
         finally:
             conn.close()
+
+    def test_new_interview_requires_experience_and_target(self):
+        self.start(handler_class(self.store))
+        for key in ('experience', 'target_level'):
+            data = CONFIG.copy()
+            del data[key]
+            self.assertEqual(self.request('POST', '/api/sessions', data)[0], 400)
+            data[key] = ' '
+            self.assertEqual(self.request('POST', '/api/sessions', data)[0], 400)
+        code, session, _ = self.request('POST', '/api/sessions', dict(CONFIG, experience=0))
+        self.assertEqual(code, 201)
+        self.assertEqual(session['experience_plan']['start'], 'entry')
 
     def test_tester_history_bound_to_browser_including_report_submission_and_removal(self):
         config = self.directory / 'access.json'

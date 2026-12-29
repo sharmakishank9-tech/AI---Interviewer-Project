@@ -14,7 +14,13 @@
  <div class="heading"><h2 id="setup-heading" data-icon="sliders">Interview setup</h2><button id="new" class="link" hidden data-icon="plus">New</button></div>
  <form id="setup">
   <div class="field"><label for="role">Job role</label><input id="role" maxlength="120" placeholder="e.g. Financial Analyst" required></div>
-  <div class="field"><label for="experience">Experience level <span>Optional</span></label><input id="experience" maxlength="100" placeholder="e.g. Mid-level, 3–5 years"></div>
+  <div class="experience-fields">
+   <div class="field"><label for="experience">Relevant years</label><input id="experience" type="number" inputmode="decimal" min="0" max="99" step="0.01" placeholder="e.g. 3" required aria-describedby="level-hint"></div>
+   <div class="field"><label for="target-level">Target role level</label><select id="target-level" required aria-describedby="level-hint">
+    <option value="">Select level</option><option value="entry">Entry</option><option value="junior">Junior</option><option value="mid">Mid-level</option><option value="senior">Senior</option><option value="lead">Lead / Staff</option>
+   </select></div>
+   <small id="level-hint">Enter 0 for your first role. Choose the level required by the job description.</small>
+  </div>
   <div class="field"><div class="between"><label for="resume-file">Candidate résumé</label><button class="link" type="button" id="edit-resume">Paste text</button></div>
    <label class="drop" id="resume-drop"><input id="resume-file" type="file" accept=".pdf,.docx,.txt"><span data-icon="upload"></span><span><b id="resume-name">Upload résumé</b><small>PDF, DOCX or TXT · Up to 10 MB</small></span></label>
    <small id="resume-import" role="status"></small>
@@ -34,7 +40,7 @@
   <h4>Interview documents</h4>
   <button id="view-resume" class="doc" data-icon="file">Candidate résumé</button><button id="view-description" class="doc" data-icon="file">Job description</button>
   <h4>Conversation settings</h4><div id="session-settings"></div>
-  <button id="change-settings" class="link" data-icon="sliders">Voice settings</button>
+  <button id="change-settings" class="link" data-icon="sliders">Interview settings</button>
   <button class="primary wide" id="review-interview" data-icon="chat" hidden>Interview review</button>
   <button class="primary wide" id="another" data-icon="plus" hidden>New interview</button>
  </section>
@@ -49,12 +55,12 @@
   <div class="scene" aria-hidden="true"><canvas id="waves"></canvas><canvas id="avatar" width="600" height="540"></canvas></div>
   <div class="focus">
    <h1 id="question">Ready when you are</h1>
-   <p id="intro">Add a role, résumé and job description to begin.</p>
+   <p id="intro">Add your role, experience, target level and both documents.</p>
    <p id="voice-status" role="status" hidden>Checking voice availability…</p>
    <div id="mic-box" hidden><meter id="mic-level" min="0" max="1" value="0" aria-label="Microphone level"></meter></div>
    <div id="live-answer" hidden>
-    <div class="live-copy">
-     <strong>Live transcript</strong>
+    <div class="live-copy" id="caption-copy">
+     <strong id="caption-label">Live transcript</strong>
      <div id="live-transcript" aria-live="polite" aria-atomic="true" tabindex="0"></div>
     </div>
     <button id="voice-next" type="button" aria-label="Next, finish my spoken answer" disabled>Next</button>
@@ -87,15 +93,47 @@
  <div class="content"><p id="review-note">Check the extracted text before continuing. Scanned PDFs need OCR.</p>
  <textarea id="resume" aria-label="Résumé text" rows="12" placeholder="Paste résumé text here"></textarea><textarea id="description" aria-label="Job description text" rows="12" placeholder="Paste job description here"></textarea>
  <div class="between"><small id="count"></small><button id="save-doc" class="primary">Save text</button></div></div></dialog>
-<dialog id="settings" aria-labelledby="settings-title"><div class="heading"><h2 id="settings-title" data-icon="settings">Settings</h2><button data-close aria-label="Close" data-icon="close"></button></div>
+<dialog id="settings" aria-labelledby="settings-title"><div class="heading"><h2 id="settings-title" data-icon="settings">Interview settings</h2><button data-close aria-label="Close" data-icon="close"></button></div>
+ <div class="voice-notice" hidden><span role="status"></span><button type="button">Stop voice</button></div>
  <div class="content"><label for="voice-mode">Questions for voice and text</label><select id="voice-mode"><option value="quick">Quick guided questions</option><option value="model">Generate with interview model</option></select>
  <p>Quick mode selects prepared prompts using your documents and answers. Model mode can take longer and falls back to a guided question if generation stalls.</p>
- <label for="voice-pause">Conversation pace</label><select id="voice-pause"><option value="auto" selected>Automatic</option><option value="relaxed">Extra thinking time</option></select>
- <p>Cadence listens for the end of your answer and moves on automatically. Keep speaking to continue the same answer.</p>
- <label class="review-option"><input id="review-speech" type="checkbox">Review each transcript before sending</label>
- <p>Check names, numbers and technical terms before continuing. Say “Please repeat the question” to hear it again without submitting an answer.</p>
- <label for="model">Interview model</label><select id="model"><option value="phi3:mini">Phi-3 Mini</option><option value="mistral:latest">Mistral</option></select>
- <p>Choose a model before starting an interview. Only model mode uses this setting.</p><button data-close class="primary wide">Done</button></div></dialog>
+ <label for="model">Interview model</label>
+ <select id="model">
+  <option value="phi3:mini">Phi-3 Mini</option>
+  <option value="mistral:latest">Mistral</option>
+  <option value="qwen3:0.6b">Qwen3 0.6B (experimental)</option>
+ </select>
+ <p>Choose a model before starting. The interview saves your choice for question generation and optional checks in Interview review.</p>
+ <button id="open-audio" class="link" data-icon="mic">Voice settings and captions</button>
+ <button data-close class="primary wide">Done</button></div></dialog>
+<dialog id="audio-settings" aria-labelledby="audio-title">
+ <div class="heading"><h2 id="audio-title" data-icon="mic">Voice settings</h2><button data-close aria-label="Close" data-icon="close"></button></div>
+ <div class="voice-notice" hidden><span role="status"></span><button type="button">Stop voice</button></div>
+ <div class="content">
+  <label for="mic-input">Microphone</label>
+  <select id="mic-input"><option value="">System default</option></select>
+  <section class="mic-check">
+   <div class="between"><button id="mic-run" data-icon="mic">Test microphone</button>
+    <meter id="test-level" min="0" max="1" value="0" aria-label="Test input level"></meter></div>
+   <small id="test-status" role="status">Record up to 8 seconds and play it back. The test stays on this device.</small>
+   <audio controls hidden id="mic-replay" aria-label="Your microphone test"></audio>
+  </section>
+  <div class="audio-options">
+   <div><label for="voice-speed">Interviewer speed</label>
+    <select id="voice-speed"><option value="0.85">0.85× · Slower</option><option value="1" selected>1× · Normal</option><option value="1.15">1.15× · Faster</option><option value="1.3">1.3× · Fastest</option></select></div>
+   <div><label for="voice-pause">Answer pace</label>
+    <select id="voice-pause"><option value="auto" selected>Automatic</option><option value="relaxed">Extra thinking time</option></select></div>
+  </div>
+  <button class="link" id="voice-sample" data-icon="play">Preview interviewer</button>
+  <small id="sample-status" role="status"></small>
+  <label for="captions">Live answer captions</label>
+  <select id="captions"><option value="standard">Standard</option><option value="large">Large</option><option value="off">Off</option></select>
+  <p>Draft captions can change. Turning them off keeps Next and the final transcript available.</p>
+  <label class="review-option"><input id="review-speech" type="checkbox">Review each transcript before sending</label>
+  <p>Check names, numbers and technical terms before moving on.</p>
+  <button data-close class="primary wide">Done</button>
+ </div>
+</dialog>
 <dialog id="debrief" aria-labelledby="debrief-title">
  <div class="heading"><h2 id="debrief-title" data-icon="chat">Interview review</h2><button data-close aria-label="Close" data-icon="close"></button></div>
  <div class="content" id="review-body" role="status"></div>
@@ -113,7 +151,7 @@
   </section>
   <h3>Prepare the interview</h3><p>Enter a role and add both documents. Review the text for missing lines or unusual characters. Convert older .doc files to .docx first.</p>
   <h3>Hands-free interviews</h3><p>Allow microphone access once, then speak in English when you see Listening. A live draft appears below the question and may change as the recording is checked. Pause to send automatically or choose Next to finish speaking now. Say “Give me a moment” for more time. You have up to two minutes per answer. Stop voice or switch tabs to turn off the microphone and discard any unfinished recording.</p>
-  <h3>Voice controls</h3><p>Say “Please repeat the question” to hear it again or “Stop voice” to turn off the microphone after recognition. For immediate control, use Stop voice in the footer. Transcript review is optional in Settings.</p>
+  <h3>Voice controls</h3><p>Say “Please repeat the question” to hear it again or “Stop voice” to turn off the microphone after recognition. For immediate control, use Stop voice in the footer. Open Voice settings to test the microphone, preview playback, adjust captions or review transcripts before sending.</p>
   <h3>Review and resume</h3><p>Open History to continue a saved interview. Expand source excerpts to check the questions. Export downloads a JSON review record. Generated questions can contain mistakes and require human review.</p>
   <button data-close class="primary wide">Got it</button>
  </div>
